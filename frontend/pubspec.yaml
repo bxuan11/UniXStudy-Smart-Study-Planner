@@ -34,6 +34,13 @@ dependencies:
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
+  http: ^1.6.0
+  flutter_secure_storage: ^11.2.0
+  flutter_local_notifications: 19.5.0
+  flutter_timezone: ^5.1.1
+  timezone: 0.10.1
+  shared_preferences: ^2.5.6
+  supabase_flutter: ^2.18.3
 
 dev_dependencies:
   flutter_test:
@@ -51,7 +58,9 @@ dev_dependencies:
 
 # The following section is specific to Flutter packages.
 flutter:
-
+  assets:
+    - assets/images/unixstudy_logo.png
+    - assets/images/unixstudy_logo_light.png
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in
   # the material Icons class.

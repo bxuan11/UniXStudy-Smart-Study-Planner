@@ -1,0 +1,953 @@
+
+
+/* SIDEBAR ACCOUNT */
+
+.ux-sidebar-profile {
+
+    display:flex !important;
+    align-items:center !important;
+    justify-content:flex-start !important;
+
+    width:100%;
+    box-sizing:border-box;
+
+    gap:11px !important;
+
+    padding:12px !important;
+
+    border-radius:9px !important;
+
+    text-align:left !important;
+
+}
+
+.ux-sidebar-profile:hover {
+
+    background:rgba(255,255,255,.08);
+
+}
+
+.ux-sidebar-profile.active {
+
+    background:#5069ac !important;
+
+}
+
+.ux-sidebar-avatar {
+
+    display:flex;
+    align-items:center;
+    justify-content:center;
+
+    width:37px;
+    height:37px;
+
+    background:#e0e8fa;
+    color:#5069ac;
+
+    border-radius:50%;
+
+    font-size:14px;
+    font-weight:700;
+
+    flex-shrink:0;
+
+}
+
+.ux-sidebar-identity {
+
+    display:flex;
+    flex-direction:column;
+
+    flex:1;
+    min-width:0;
+
+    gap:4px;
+
+}
+
+.ux-sidebar-name {
+
+    color:#ffffff;
+
+    font-size:13px;
+    font-weight:600;
+
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+
+}
+
+.ux-sidebar-role {
+
+    color:#becbea;
+
+    font-size:11px;
+    font-weight:400;
+
+}
+
+.ux-sidebar-arrow {
+
+    width:15px;
+    height:15px;
+
+    color:#c1cde8;
+
+    flex-shrink:0;
+
+}
+
+
+/* RED LOGOUT */
+
+.ux-sidebar-logout {
+
+    width:100%;
+
+    display:flex !important;
+    align-items:center !important;
+    justify-content:flex-start !important;
+
+    box-sizing:border-box;
+
+    padding:12px !important;
+
+    gap:12px !important;
+
+    color:#f3a5ae !important;
+
+    border-radius:8px !important;
+
+    transition:
+        background .18s ease,
+        color .18s ease;
+
+}
+
+.ux-sidebar-logout svg {
+
+    color:inherit !important;
+    stroke:currentColor !important;
+
+}
+
+.ux-sidebar-logout:hover {
+
+    background:rgba(220,70,88,.14) !important;
+    color:#ffd3d7 !important;
+
+}
+
+
+/* LOGOUT CONFIRMATION */
+
+.ux-logout-dialog {
+
+    position:fixed;
+
+    inset:0;
+
+    margin:auto;
+
+    width:min(420px,calc(100vw - 32px));
+
+    padding:27px;
+
+    box-sizing:border-box;
+
+    background:#ffffff;
+
+    color:#242b43;
+
+    border:1px solid #e0e5ee;
+    border-radius:17px;
+
+    box-shadow:
+        0 20px 70px rgba(20,28,50,.22);
+
+}
+
+.ux-logout-dialog::backdrop {
+
+    background:rgba(24,30,52,.48);
+
+    backdrop-filter:blur(3px);
+
+}
+
+.ux-logout-symbol {
+
+    display:flex;
+    align-items:center;
+    justify-content:center;
+
+    width:48px;
+    height:48px;
+
+    background:#fde9ec;
+    color:#c73d51;
+
+    border-radius:50%;
+
+    margin-bottom:17px;
+
+}
+
+.ux-logout-dialog h2 {
+
+    margin:0 0 10px;
+
+    font-size:21px;
+    font-weight:700;
+
+}
+
+.ux-logout-dialog p {
+
+    margin:0;
+
+    color:#69748c;
+
+    font-size:13px;
+    line-height:1.7;
+
+}
+
+.ux-logout-actions {
+
+    display:flex;
+    justify-content:flex-end;
+
+    gap:10px;
+
+    margin-top:24px;
+
+}
+
+.ux-logout-actions button {
+
+    border-radius:8px;
+
+    min-width:95px;
+
+    padding:11px 18px;
+
+    font-size:13px;
+    font-weight:600;
+
+    cursor:pointer;
+
+}
+
+.ux-logout-cancel {
+
+    border:1px solid #dce2ee;
+
+    background:#ffffff;
+
+    color:#5269a9;
+
+}
+
+.ux-logout-confirm {
+
+    border:1px solid #c73d51;
+
+    background:#c73d51;
+
+    color:#ffffff;
+
+}
+
+.ux-logout-confirm:hover {
+
+    background:#af3043;
+
+}
+
+
+/* CENTERED PROFILE */
+
+.ux-profile-section {
+
+    width:100% !important;
+    max-width:860px !important;
+
+    margin-left:auto !important;
+    margin-right:auto !important;
+
+    box-sizing:border-box;
+
+    padding:26px !important;
+
+    border:1px solid #e0e5ef !important;
+
+    border-radius:13px !important;
+
+    background:#ffffff;
+
+}
+
+.ux-profile-section h2,
+.ux-profile-section h3 {
+
+    color:#242b43;
+
+}
+
+.ux-profile-section input:not([type=checkbox]) {
+
+    box-sizing:border-box;
+
+    min-height:45px;
+
+    border-radius:8px;
+
+}
+
+.ux-profile-section input:focus {
+
+    border-color:#526db4;
+
+    box-shadow:
+        0 0 0 3px rgba(82,109,180,.08);
+
+}
+
+.ux-profile-hero {
+
+    display:flex !important;
+    flex-direction:column !important;
+
+    align-items:center !important;
+    justify-content:center !important;
+
+    text-align:center !important;
+
+    gap:13px !important;
+
+    padding:12px 0 20px !important;
+
+}
+
+.ux-profile-hero > div {
+
+    text-align:center;
+
+}
+
+.ux-profile-hero .avatar,
+.ux-profile-hero .profile-avatar {
+
+    margin:auto !important;
+
+    width:80px !important;
+    height:80px !important;
+
+    border-radius:50% !important;
+
+}
+
+.ux-profile-heading {
+
+    width:100% !important;
+    max-width:860px !important;
+
+    margin-left:auto !important;
+    margin-right:auto !important;
+
+}
+
+
+/* PASSWORD EYE BUTTON */
+
+button.ux-password-eye {
+
+    position:relative;
+
+    display:inline-flex !important;
+    align-items:center !important;
+    justify-content:center !important;
+
+    width:36px !important;
+    min-width:36px !important;
+
+    height:36px !important;
+
+    padding:8px !important;
+
+    font-size:0 !important;
+
+    border:0 !important;
+
+    background:transparent !important;
+
+    box-shadow:none !important;
+
+    color:#526db4 !important;
+
+    cursor:pointer;
+
+}
+
+button.ux-password-eye > span {
+
+    font-size:0 !important;
+
+}
+
+button.ux-password-eye::after {
+
+    content:"";
+
+    position:absolute;
+
+    width:20px;
+    height:20px;
+
+    top:50%;
+    left:50%;
+
+    transform:translate(-50%,-50%);
+
+    background:currentColor;
+
+    mask-repeat:no-repeat;
+    mask-position:center;
+    mask-size:contain;
+
+    -webkit-mask-repeat:no-repeat;
+    -webkit-mask-position:center;
+    -webkit-mask-size:contain;
+
+}
+
+button.ux-password-eye[data-visible="false"]::after {
+
+    mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7Z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E");
+
+    -webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7Z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E");
+
+}
+
+button.ux-password-eye[data-visible="true"]::after {
+
+    mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 3 18 18M10.6 5.2A10 10 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3 4M6 6a18 18 0 0 0-4 6s4 7 10 7a10 10 0 0 0 4-1'/%3E%3C/svg%3E");
+
+    -webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 3 18 18M10.6 5.2A10 10 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3 4M6 6a18 18 0 0 0-4 6s4 7 10 7a10 10 0 0 0 4-1'/%3E%3C/svg%3E");
+
+}
+
+
+/* LOGIN ACTIVITY */
+
+#adminLastLogin.ux-profile-section {
+
+    margin-top:20px !important;
+
+}
+
+.ux-login-activity-row {
+
+    display:flex;
+    align-items:center;
+
+    gap:13px;
+
+    padding:16px 0;
+
+}
+
+.ux-login-activity-row +
+.ux-login-activity-row {
+
+    border-top:1px solid #edf0f5;
+
+}
+
+.ux-activity-icon {
+
+    display:flex;
+    align-items:center;
+    justify-content:center;
+
+    width:41px;
+    height:41px;
+
+    border-radius:50%;
+
+    background:#e5ebfa;
+
+    color:#526db4;
+
+    flex-shrink:0;
+
+}
+
+.ux-activity-icon.current {
+
+    background:#e4f7ec;
+
+    color:#198451;
+
+}
+
+.ux-activity-content {
+
+    display:flex;
+    flex-direction:column;
+
+    flex:1;
+
+    gap:5px;
+
+}
+
+.ux-activity-label {
+
+    font-size:12px;
+
+    color:#77839a;
+
+}
+
+.ux-activity-date {
+
+    font-size:13px;
+
+    font-weight:500;
+
+    color:#242b43;
+
+}
+
+.ux-activity-status {
+
+    background:#e4f7ec;
+
+    color:#198451;
+
+    border-radius:20px;
+
+    padding:5px 10px;
+
+    font-size:11px;
+
+}
+
+@media(max-width:650px) {
+
+    .ux-profile-section {
+
+        padding:17px !important;
+
+    }
+
+    .ux-activity-status {
+
+        display:none;
+
+    }
+
+}
+
+@media(prefers-reduced-motion:reduce) {
+
+    .ux-sidebar-logout {
+
+        transition:none;
+
+    }
+
+}
+
+
+
+/* PASSWORD_INSIDE_FIELD_START */
+
+html body .ux-password-field {
+
+    position:relative !important;
+
+    display:block !important;
+
+    width:100% !important;
+
+    min-width:0 !important;
+
+    box-sizing:border-box !important;
+
+}
+
+html body .ux-password-field > input {
+
+    display:block !important;
+
+    width:100% !important;
+
+    min-height:48px !important;
+
+    box-sizing:border-box !important;
+
+    padding:13px 48px 13px 15px !important;
+
+    margin:0 !important;
+
+    border-radius:8px !important;
+
+}
+
+html body .ux-password-field >
+button.ux-password-eye {
+
+    position:absolute !important;
+
+    top:50% !important;
+
+    right:9px !important;
+
+    bottom:auto !important;
+
+    left:auto !important;
+
+    transform:translateY(-50%) !important;
+
+    display:flex !important;
+
+    align-items:center !important;
+
+    justify-content:center !important;
+
+    width:34px !important;
+
+    min-width:34px !important;
+
+    max-width:34px !important;
+
+    height:34px !important;
+
+    padding:7px !important;
+
+    margin:0 !important;
+
+    border:0 !important;
+
+    border-radius:6px !important;
+
+    background:transparent !important;
+
+    box-shadow:none !important;
+
+    color:#526db4 !important;
+
+    z-index:2;
+
+}
+
+html body .ux-password-field >
+button.ux-password-eye:hover {
+
+    background:#edf1fa !important;
+
+}
+
+html body .ux-password-field >
+button.ux-password-eye::after {
+
+    width:21px !important;
+
+    height:21px !important;
+
+    top:50% !important;
+
+    left:50% !important;
+
+    transform:translate(-50%,-50%) !important;
+
+}
+
+/* PASSWORD_INSIDE_FIELD_END */
+
+
+
+/* UX_PROFILE_UNIFIED_START */
+
+body.ux-profile-unified-page {
+
+    --ux-profile-width: 100%;
+    --ux-profile-border: #e0e5ef;
+    --ux-profile-blue: #5069ac;
+    --ux-profile-gap: 20px;
+
+}
+
+
+/* SAME PARENT WIDTH FOR ALL CARDS */
+
+body.ux-profile-unified-page
+.ux-profile-unified-host {
+
+    box-sizing: border-box !important;
+
+    min-width: 0 !important;
+
+}
+
+body.ux-profile-unified-page
+.ux-profile-unified-wrapper {
+
+    display: block !important;
+
+    width: 100% !important;
+    max-width: none !important;
+    min-width: 0 !important;
+
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+
+    box-sizing: border-box !important;
+
+    align-self: stretch !important;
+    justify-self: stretch !important;
+
+}
+
+
+/* UNIFORM CARD POSITION */
+
+body.ux-profile-unified-page
+.ux-profile-unified-card,
+
+body.ux-profile-unified-page
+.ux-profile-section,
+
+body.ux-profile-unified-page
+#adminLastLogin {
+
+    display: block !important;
+
+    width: var(--ux-profile-width) !important;
+    max-width: none !important;
+    min-width: 0 !important;
+
+    margin: 0 0 var(--ux-profile-gap) !important;
+
+    padding: 24px !important;
+
+    box-sizing: border-box !important;
+
+    align-self: stretch !important;
+    justify-self: stretch !important;
+
+    border: 1px solid var(--ux-profile-border)
+        !important;
+
+    border-radius: 12px !important;
+
+    background: #ffffff !important;
+
+    box-shadow: none !important;
+
+}
+
+
+/* MATCH OTHER PAGE HEADINGS */
+
+body.ux-profile-unified-page
+.ux-profile-unified-heading,
+
+body.ux-profile-unified-page
+.ux-profile-heading {
+
+    width: 100% !important;
+    max-width: none !important;
+
+    margin: 0 0 20px !important;
+
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+
+    text-align: left !important;
+
+}
+
+
+/* PROFILE IDENTITY */
+
+body.ux-profile-unified-page
+.ux-profile-horizontal-hero {
+
+    display: flex !important;
+
+    flex-direction: row !important;
+
+    align-items: center !important;
+
+    justify-content: flex-start !important;
+
+    text-align: left !important;
+
+    gap: 20px !important;
+
+    padding: 4px 0 24px !important;
+
+}
+
+body.ux-profile-unified-page
+.ux-profile-horizontal-hero > div {
+
+    text-align: left !important;
+
+}
+
+body.ux-profile-unified-page
+.ux-profile-horizontal-hero .profile-avatar,
+
+body.ux-profile-unified-page
+.ux-profile-horizontal-hero .avatar {
+
+    width: 72px !important;
+
+    height: 72px !important;
+
+    margin: 0 !important;
+
+    flex-shrink: 0 !important;
+
+}
+
+
+/* CONSISTENT FORM INPUTS */
+
+body.ux-profile-unified-page
+.ux-profile-unified-card
+input:not([type=checkbox]) {
+
+    min-height: 46px !important;
+
+    box-sizing: border-box !important;
+
+    border-radius: 7px !important;
+
+    font-size: 14px;
+
+}
+
+body.ux-profile-unified-page
+.ux-password-field {
+
+    position: relative !important;
+
+    width: 100% !important;
+
+}
+
+body.ux-profile-unified-page
+.ux-password-field > input {
+
+    width: 100% !important;
+
+    padding-right: 48px !important;
+
+}
+
+body.ux-profile-unified-page
+.ux-password-field > button.ux-password-eye {
+
+    position: absolute !important;
+
+    top: 50% !important;
+    right: 9px !important;
+
+    transform: translateY(-50%) !important;
+
+}
+
+
+/* CUSTOM VALIDATION */
+
+body.ux-profile-unified-page
+.ux-profile-field-error {
+
+    display: block;
+
+    margin: 4px 0 0 2px !important;
+
+    padding: 0 !important;
+
+    color: #d94047 !important;
+
+    font-size: 12px !important;
+
+    line-height: 1.4;
+
+}
+
+body.ux-profile-unified-page
+.ux-profile-field-error[hidden] {
+
+    display: none !important;
+
+}
+
+body.ux-profile-unified-page
+input.ux-profile-invalid {
+
+    border-color: #d94047 !important;
+
+    box-shadow:
+        0 0 0 3px rgba(217,64,71,.06)
+        !important;
+
+}
+
+
+/* LOGIN ACTIVITY */
+
+body.ux-profile-unified-page
+#adminLastLogin h3 {
+
+    margin: 0 0 12px !important;
+
+    font-size: 16px !important;
+
+}
+
+body.ux-profile-unified-page
+.ux-login-activity-row {
+
+    padding: 15px 0 !important;
+
+}
+
+
+/* RESPONSIVE LAYOUT */
+
+@media(max-width:650px){
+
+    body.ux-profile-unified-page
+    .ux-profile-unified-card,
+
+    body.ux-profile-unified-page
+    #adminLastLogin {
+
+        padding: 16px !important;
+
+    }
+
+    body.ux-profile-unified-page
+    .ux-profile-horizontal-hero {
+
+        gap: 12px !important;
+
+    }
+
+}
+
+/* UX_PROFILE_UNIFIED_END */
+

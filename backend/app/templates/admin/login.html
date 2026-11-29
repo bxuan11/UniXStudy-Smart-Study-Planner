@@ -1,0 +1,1492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Administrator Login | UniXStudy</title>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+:root {
+    --bg: #f4f3f8;
+    --shell: #ffffff;
+    --line: #e5e1ee;
+    --text: #22213d;
+    --muted: #7f7894;
+    --primary: #6f5cc7;
+    --primary-dark: #5f4db2;
+    --left-dark: #433b77;
+    --left-mid: #5f52b0;
+    --left-light: #8a7ae3;
+    --input-bg: #ffffff;
+    --card-bg: rgba(255,255,255,.84);
+}
+
+html, body {
+    margin: 0;
+    min-height: 100%;
+    background: var(--bg);
+    font-family: Inter, "Segoe UI", Arial, sans-serif;
+    color: var(--text);
+}
+
+body {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 28px;
+}
+
+.page-shell {
+    width: 1120px;
+    max-width: 100%;
+    min-height: 680px;
+    display: grid;
+    grid-template-columns: 1.05fr 1fr;
+    overflow: hidden;
+    background: var(--shell);
+    border: 1px solid var(--line);
+    border-radius: 26px;
+    box-shadow: 0 24px 60px rgba(36, 31, 60, .08);
+}
+
+.left-panel {
+    position: relative;
+    overflow: hidden;
+    padding: 44px 46px 38px;
+    color: white;
+    background:
+        radial-gradient(circle at top left, rgba(255,255,255,.10), transparent 38%),
+        linear-gradient(160deg, var(--left-dark), var(--left-mid) 52%, var(--left-light));
+    display: flex;
+    flex-direction: column;
+}
+
+.left-panel::before,
+.left-panel::after {
+    content: "";
+    position: absolute;
+    border-radius: 999px;
+    pointer-events: none;
+    opacity: .25;
+}
+
+.left-panel::before {
+    width: 340px;
+    height: 340px;
+    right: -120px;
+    top: -80px;
+    background: radial-gradient(circle, rgba(255,255,255,.34), rgba(255,255,255,0));
+}
+
+.left-panel::after {
+    width: 260px;
+    height: 260px;
+    left: -110px;
+    bottom: -90px;
+    background: radial-gradient(circle, rgba(255,255,255,.22), rgba(255,255,255,0));
+}
+
+.brand {
+    position: relative;
+    z-index: 2;
+    font-size: 32px;
+    font-weight: 800;
+    letter-spacing: -1px;
+}
+
+.brand-subtitle {
+    position: relative;
+    z-index: 2;
+    margin-top: 10px;
+    font-size: 12px;
+    letter-spacing: 3px;
+    color: rgba(255,255,255,.82);
+}
+
+.hero-visual {
+    position: relative;
+    z-index: 2;
+    margin: 36px auto 34px;
+    width: 100%;
+    max-width: 390px;
+    min-height: 250px;
+}
+
+.mock-window {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: 100%;
+    height: 245px;
+    border-radius: 24px;
+    background: rgba(246, 241, 255, .96);
+    box-shadow: 0 24px 50px rgba(24, 14, 62, .22);
+    transform: rotate(-4deg);
+    padding: 22px 20px 18px;
+}
+
+.mock-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: #6151af;
+    margin-bottom: 16px;
+}
+
+.mock-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    margin-bottom: 14px;
+}
+
+.tile {
+    border-radius: 16px;
+    padding: 18px 14px;
+    min-height: 94px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+}
+
+.tile-1 { background: #dcd2f3; color: #6451a8; }
+.tile-2 { background: #d7ede4; color: #417d72; }
+.tile-3 { background: #d9dff4; color: #5d6fa9; }
+
+.tile-icon {
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.tile-label {
+    font-size: 12px;
+    opacity: .95;
+}
+
+.chart-box {
+    height: 106px;
+    background: rgba(255,255,255,.95);
+    border-radius: 16px;
+    padding: 16px 14px 12px;
+    display: flex;
+    align-items: flex-end;
+    gap: 12px;
+}
+
+.chart-bar {
+    flex: 1;
+    border-radius: 6px 6px 0 0;
+    background: linear-gradient(180deg, #9f8ce5, #8e7ada);
+    box-shadow: inset 0 -1px 0 rgba(255,255,255,.20);
+}
+
+.bar-1 { height: 28px; }
+.bar-2 { height: 46px; }
+.bar-3 { height: 42px; }
+.bar-4 { height: 70px; }
+.bar-5 { height: 64px; }
+.bar-6 { height: 92px; }
+.bar-7 { height: 80px; }
+
+.left-copy {
+    position: relative;
+    z-index: 2;
+    margin-top: auto;
+}
+
+.left-line {
+    width: 42px;
+    height: 4px;
+    border-radius: 2px;
+    background: rgba(255,255,255,.7);
+    margin-bottom: 26px;
+}
+
+.left-copy h1 {
+    margin: 0 0 16px;
+    font-size: 34px;
+    line-height: 1.2;
+    letter-spacing: -1px;
+    font-weight: 760;
+}
+
+.left-copy p {
+    margin: 0;
+    max-width: 430px;
+    color: rgba(255,255,255,.84);
+    font-size: 15px;
+    line-height: 1.8;
+}
+
+.features {
+    margin: 28px 0 0;
+    padding: 22px 0 0;
+    border-top: 1px solid rgba(255,255,255,.18);
+    display: grid;
+    gap: 16px;
+    max-width: 360px;
+}
+
+.feature-item {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    color: rgba(255,255,255,.92);
+    font-size: 14px;
+}
+
+.feature-dot {
+    width: 6px;
+    height: 6px;
+    background: #c8bcff;
+    box-shadow: 0 0 0 4px rgba(200,188,255,.12);
+    border-radius: 1px;
+    flex: 0 0 auto;
+}
+
+.left-footer {
+    margin-top: 30px;
+    font-size: 12px;
+    color: rgba(255,255,255,.7);
+}
+
+.right-panel {
+    position: relative;
+    overflow: hidden;
+    padding: 46px;
+    background: linear-gradient(180deg, #fcfbff, #f7f5fb);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.bg-motion {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+.motion-orb {
+    position: absolute;
+    border-radius: 999px;
+    filter: blur(10px);
+    opacity: .55;
+    animation: floatY 8s ease-in-out infinite;
+}
+
+.motion-orb.one {
+    width: 260px;
+    height: 260px;
+    top: 40px;
+    right: -30px;
+    background: radial-gradient(circle, rgba(145,123,232,.28), rgba(145,123,232,0));
+}
+
+.motion-orb.two {
+    width: 200px;
+    height: 200px;
+    bottom: 80px;
+    right: 80px;
+    background: radial-gradient(circle, rgba(107,203,191,.18), rgba(107,203,191,0));
+    animation-delay: -2.8s;
+}
+
+.motion-orb.three {
+    width: 180px;
+    height: 180px;
+    left: 40px;
+    bottom: 70px;
+    background: radial-gradient(circle, rgba(111,92,199,.12), rgba(111,92,199,0));
+    animation-delay: -4.4s;
+}
+
+.motion-ring {
+    position: absolute;
+    border-radius: 999px;
+    border: 1px solid rgba(111,92,199,.12);
+    animation: drift 13s linear infinite;
+}
+
+.motion-ring.one {
+    width: 320px;
+    height: 320px;
+    top: 84px;
+    right: -70px;
+}
+
+.motion-ring.two {
+    width: 150px;
+    height: 150px;
+    bottom: 110px;
+    left: 50px;
+    animation-duration: 18s;
+    animation-direction: reverse;
+}
+
+.login-card {
+    position: relative;
+    z-index: 2;
+    width: 100%;
+    max-width: 440px;
+    padding: 38px;
+    background: var(--card-bg);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(225,220,238,.9);
+    border-radius: 24px;
+    box-shadow: 0 20px 40px rgba(64, 45, 120, .08);
+}
+
+.eyebrow {
+    color: #7866cd;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+}
+
+.login-card h2 {
+    margin: 18px 0 12px;
+    font-size: 26px;
+    letter-spacing: -.8px;
+    line-height: 1.2;
+}
+
+.login-card p {
+    margin: 0 0 28px;
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1.7;
+}
+
+.input-group {
+    position: relative;
+    margin-bottom: 22px;
+}
+
+label {
+    display: block;
+    margin-bottom: 10px;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+input {
+    width: 100%;
+    padding: 15px 16px;
+    border: 1px solid #d8d3e6;
+    border-radius: 12px;
+    background: var(--input-bg);
+    font-size: 15px;
+    color: var(--text);
+    outline: none;
+    transition: .2s ease;
+}
+
+input:focus {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 4px rgba(111,92,199,.10);
+}
+
+#password {
+    padding-right: 72px;
+}
+
+.toggle-password {
+    position: absolute;
+    right: 14px;
+    bottom: 15px;
+    border: none;
+    background: transparent;
+    color: #7a67cf;
+    font-size: 14px;
+    cursor: pointer;
+}
+
+#error {
+    margin-bottom: 14px;
+    font-size: 13px;
+    color: #cf4b63;
+    line-height: 1.6;
+}
+
+#error:empty {
+    display: none;
+}
+
+.submit {
+    width: 100%;
+    border: none;
+    border-radius: 14px;
+    background: linear-gradient(135deg, #6d5bc7, #816fe0);
+    color: white;
+    font-size: 16px;
+    font-weight: 700;
+    padding: 15px 18px;
+    cursor: pointer;
+    box-shadow: 0 12px 24px rgba(111,92,199,.18);
+    transition: transform .18s ease, box-shadow .18s ease, filter .18s ease;
+}
+
+.submit:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 16px 28px rgba(111,92,199,.22);
+    filter: brightness(1.02);
+}
+
+.submit:disabled {
+    cursor: wait;
+    opacity: .7;
+    transform: none;
+    box-shadow: 0 10px 18px rgba(111,92,199,.12);
+}
+
+.security {
+    margin-top: 24px;
+    padding-top: 18px;
+    border-top: 1px solid rgba(223,218,233,.9);
+    text-align: center;
+    color: #8d87a3;
+    font-size: 13px;
+}
+
+@keyframes floatY {
+    0%, 100% {
+        transform: translateY(0px) translateX(0px);
+    }
+    50% {
+        transform: translateY(-14px) translateX(6px);
+    }
+}
+
+@keyframes drift {
+    0% {
+        transform: rotate(0deg) translateY(0px);
+    }
+    50% {
+        transform: rotate(180deg) translateY(6px);
+    }
+    100% {
+        transform: rotate(360deg) translateY(0px);
+    }
+}
+
+@media (max-width: 980px) {
+    .page-shell {
+        grid-template-columns: 1fr;
+    }
+
+    .left-panel,
+    .right-panel {
+        padding: 32px;
+    }
+
+    .right-panel {
+        min-height: 580px;
+    }
+
+    .left-copy h1 {
+        font-size: 28px;
+    }
+
+    .hero-visual {
+        max-width: 340px;
+        min-height: 220px;
+    }
+
+    .mock-window {
+        height: 220px;
+    }
+}
+
+@media (max-width: 640px) {
+    body {
+        padding: 16px;
+    }
+
+    .page-shell {
+        border-radius: 20px;
+    }
+
+    .left-panel,
+    .right-panel {
+        padding: 24px;
+    }
+
+    .brand {
+        font-size: 28px;
+    }
+
+    .brand-subtitle {
+        letter-spacing: 2px;
+    }
+
+    .left-copy h1 {
+        font-size: 24px;
+    }
+
+    .left-copy p {
+        font-size: 14px;
+    }
+
+    .login-card {
+        padding: 28px 22px;
+        border-radius: 20px;
+    }
+
+    .hero-visual {
+        max-width: 100%;
+        min-height: 200px;
+        margin: 28px auto 26px;
+    }
+
+    .mock-window {
+        position: relative;
+        height: 210px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .motion-orb,
+    .motion-ring,
+    .submit {
+        animation: none !important;
+        transition: none !important;
+    }
+}
+</style>
+
+<style id="compact-login-v1">
+
+/* Compact desktop layout */
+
+body {
+    min-height: 100dvh;
+    padding: 24px;
+}
+
+.page-shell {
+    width: 1080px;
+    min-height: 0;
+    height: min(620px, calc(100dvh - 48px));
+    grid-template-columns: 1fr 1fr;
+    border-radius: 16px;
+    box-shadow: 0 16px 48px rgba(36,31,60,.06);
+}
+
+/* Left branding panel */
+
+.left-panel {
+    padding: 30px 36px;
+    justify-content: space-between;
+}
+
+.brand {
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: -.7px;
+}
+
+.brand-subtitle {
+    margin-top: 6px;
+    font-size: 10px;
+    letter-spacing: 2px;
+}
+
+/* Keep illustration within its own frame */
+
+.hero-visual {
+    width: 100%;
+    max-width: 300px;
+    min-height: 190px;
+    margin: 22px auto;
+    flex-shrink: 0;
+}
+
+.mock-window {
+    position: relative;
+    inset: auto;
+    height: auto;
+    padding: 15px;
+    border-radius: 14px;
+    transform: rotate(-4deg);
+}
+
+.mock-title {
+    font-size: 12px;
+    margin-bottom: 10px;
+}
+
+.mock-grid {
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+.tile {
+    min-height: 58px;
+    padding: 10px;
+    border-radius: 8px;
+}
+
+.tile-icon {
+    font-size: 14px;
+}
+
+.tile-label {
+    font-size: 10px;
+}
+
+.chart-box {
+    height: 66px;
+    padding: 8px 10px;
+    gap: 8px;
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.chart-bar {
+    max-height: 100%;
+    border-radius: 3px 3px 0 0;
+}
+
+.bar-1 { height: 30%; }
+.bar-2 { height: 50%; }
+.bar-3 { height: 44%; }
+.bar-4 { height: 72%; }
+.bar-5 { height: 65%; }
+.bar-6 { height: 100%; }
+.bar-7 { height: 88%; }
+
+/* Reduce left text size and spacing */
+
+.left-copy {
+    margin-top: 0;
+}
+
+.left-line {
+    height: 3px;
+    width: 30px;
+    margin-bottom: 12px;
+}
+
+.left-copy h1 {
+    font-size: 26px;
+    font-weight: 600;
+    line-height: 1.25;
+    margin-bottom: 10px;
+}
+
+.left-copy p {
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.features {
+    margin-top: 14px;
+    padding-top: 12px;
+    gap: 9px;
+}
+
+.feature-item {
+    font-size: 12px;
+    gap: 10px;
+}
+
+.feature-dot {
+    box-shadow: none;
+    width: 4px;
+    height: 4px;
+}
+
+.left-footer {
+    font-size: 10px;
+    margin-top: 18px;
+}
+
+/* Right login panel */
+
+.right-panel {
+    padding: 36px 44px;
+    background: #fcfbff;
+}
+
+/* Remove unnecessary nested login card */
+
+.login-card {
+    width: 100%;
+    max-width: 380px;
+    padding: 0;
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+.eyebrow {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 1.5px;
+}
+
+.login-card h2 {
+    font-size: 29px;
+    font-weight: 600;
+    margin: 12px 0 8px;
+}
+
+.login-card p {
+    font-size: 13px;
+    margin-bottom: 26px;
+}
+
+.input-group {
+    margin-bottom: 18px;
+}
+
+label {
+    font-size: 13px;
+    font-weight: 500;
+    margin-bottom: 8px;
+}
+
+input {
+    font-size: 14px;
+    padding: 13px 14px;
+    border-radius: 6px;
+}
+
+input:-webkit-autofill {
+    -webkit-box-shadow: 0 0 0 1000px white inset;
+}
+
+.toggle-password {
+    font-size: 12px;
+    bottom: 13px;
+}
+
+.submit {
+    padding: 13px;
+    font-size: 14px;
+    border-radius: 6px;
+    background: #6f5cc7;
+    box-shadow: none;
+}
+
+.submit:hover {
+    background: #5f4db2;
+    transform: none;
+    box-shadow: none;
+}
+
+.security {
+    font-size: 11px;
+    margin-top: 20px;
+    padding-top: 16px;
+}
+
+/* Keep subtle animated background */
+
+.motion-orb {
+    opacity: .4;
+}
+
+.motion-ring {
+    opacity: .7;
+}
+
+/* Fit shorter desktop screens */
+
+@media (min-width: 981px) and (max-height: 780px) {
+
+    body {
+        padding: 16px;
+    }
+
+    .page-shell {
+        height: calc(100dvh - 32px);
+        max-height: 620px;
+    }
+
+    .left-panel {
+        padding: 22px 30px;
+    }
+
+    .hero-visual {
+        max-width: 260px;
+        min-height: 160px;
+        margin: 14px auto;
+    }
+
+    .left-copy h1 {
+        font-size: 23px;
+    }
+
+    .features {
+        gap: 6px;
+        margin-top: 10px;
+        padding-top: 10px;
+    }
+
+    .left-footer {
+        margin-top: 12px;
+    }
+
+    .right-panel {
+        padding: 24px 36px;
+    }
+}
+
+/* Mobile and smaller screens */
+
+@media (max-width: 980px) {
+
+    .page-shell {
+        height: auto;
+        min-height: 0;
+        max-width: 760px;
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .left-panel,
+    .right-panel {
+        padding: 24px;
+    }
+
+    .right-panel {
+        min-height: 0;
+    }
+
+    .hero-visual {
+        max-width: 240px;
+    }
+}
+
+@media (max-width: 640px) {
+
+    body {
+        padding: 16px;
+    }
+
+    .page-shell {
+        grid-template-columns: 1fr;
+    }
+
+    .hero-visual,
+    .features,
+    .left-footer,
+    .left-line {
+        display: none;
+    }
+
+    .left-copy {
+        margin-top: 20px;
+    }
+
+    .left-copy h1 {
+        font-size: 20px;
+    }
+
+    .right-panel {
+        padding: 32px 24px;
+    }
+}
+
+@media (max-height: 580px) and (min-width: 981px) {
+    .hero-visual {
+        display: none;
+    }
+}
+
+</style>
+
+<style id="video-background-v1">
+
+body {
+    position: relative;
+    isolation: isolate;
+    background: #f3f2f7;
+}
+
+#login-video-background {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    z-index: -1;
+    pointer-events: none;
+}
+
+#login-video-background video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center;
+}
+
+#login-video-background::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: rgba(244, 241, 250, 0.15);
+}
+
+.page-shell {
+    position: relative;
+    z-index: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #login-video-background {
+        display: none;
+    }
+}
+
+</style>
+
+<style id="blue-theme-override-v1">
+
+/* ===== Blue / Indigo Theme Override ===== */
+
+body {
+    background: #eef2f8 !important;
+}
+
+.page-shell {
+    border: 1px solid #d9e2f0 !important;
+    box-shadow: 0 18px 44px rgba(34, 58, 94, .08) !important;
+}
+
+/* Left panel */
+.left-panel {
+    background:
+        radial-gradient(circle at top left, rgba(255,255,255,.08), transparent 34%),
+        linear-gradient(160deg, #2f436f 0%, #445f98 52%, #6e8fd1 100%) !important;
+}
+
+.left-panel::before {
+    background: radial-gradient(circle, rgba(173, 207, 255, .20), rgba(173, 207, 255, 0)) !important;
+}
+
+.left-panel::after {
+    background: radial-gradient(circle, rgba(138, 188, 255, .14), rgba(138, 188, 255, 0)) !important;
+}
+
+.brand-subtitle {
+    color: rgba(235, 243, 255, .82) !important;
+}
+
+.left-line {
+    background: rgba(223, 236, 255, .82) !important;
+}
+
+.features {
+    border-top-color: rgba(220, 232, 255, .18) !important;
+}
+
+.feature-dot {
+    background: #c7dcff !important;
+}
+
+/* Illustration */
+.mock-title {
+    color: #48679e !important;
+}
+
+.tile-1 {
+    background: #dbe6fb !important;
+    color: #5270a5 !important;
+}
+
+.tile-2 {
+    background: #d9ece9 !important;
+    color: #417d72 !important;
+}
+
+.tile-3 {
+    background: #e0e8fa !important;
+    color: #5b76ad !important;
+}
+
+.chart-bar {
+    background: linear-gradient(180deg, #7fa3ea, #6b8fda) !important;
+}
+
+/* Right panel */
+.right-panel {
+    background: linear-gradient(180deg, #fbfcff, #f5f8fd) !important;
+}
+
+.eyebrow {
+    color: #5f7fca !important;
+}
+
+.login-card h2 {
+    color: #223252 !important;
+}
+
+.login-card p,
+.security {
+    color: #76829a !important;
+}
+
+label {
+    color: #26344f !important;
+}
+
+input {
+    border-color: #d4ddea !important;
+    background: #ffffff !important;
+}
+
+input:focus {
+    border-color: #5f7fca !important;
+    box-shadow: 0 0 0 4px rgba(95, 127, 202, .10) !important;
+}
+
+.toggle-password {
+    color: #5f7fca !important;
+}
+
+/* Button */
+.submit {
+    background: linear-gradient(135deg, #5578c8, #6d92df) !important;
+    box-shadow: 0 10px 24px rgba(85, 120, 200, .18) !important;
+}
+
+.submit:hover {
+    background: linear-gradient(135deg, #4d6fbc, #6387d2) !important;
+    box-shadow: 0 14px 28px rgba(85, 120, 200, .22) !important;
+}
+
+/* motion background behind form */
+.motion-orb.one {
+    background: radial-gradient(circle, rgba(128, 160, 231, .22), rgba(128, 160, 231, 0)) !important;
+}
+
+.motion-orb.two {
+    background: radial-gradient(circle, rgba(129, 199, 224, .16), rgba(129, 199, 224, 0)) !important;
+}
+
+.motion-orb.three {
+    background: radial-gradient(circle, rgba(92, 126, 198, .12), rgba(92, 126, 198, 0)) !important;
+}
+
+.motion-ring {
+    border-color: rgba(103, 134, 205, .10) !important;
+}
+
+</style>
+
+<link rel="stylesheet" href="/static/css/login_security.css?v=consistent-toast-v25">
+</head>
+
+<body>
+
+<div id="login-video-background" aria-hidden="true">
+    <video autoplay muted loop playsinline
+           preload="metadata"
+           disablepictureinpicture
+           tabindex="-1">
+        <source
+            src="/static/videos/login_background.mp4"
+            type="video/mp4">
+    </video>
+</div>
+
+<script>
+if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    document.querySelector('#login-video-background video').pause();
+}
+</script>
+
+
+<main class="page-shell">
+
+    <section class="left-panel">
+        <div>
+            <div class="brand"><img src="/static/images/unixstudy_logo.png" class="login-brand-logo" alt="UniXStudy"></div>
+            <div class="brand-subtitle">ADMINISTRATOR PORTAL</div>
+        </div>
+
+        <div class="hero-visual" aria-hidden="true">
+            <div class="mock-window">
+                <div class="mock-title">Academic Overview</div>
+
+                <div class="mock-grid">
+                    <div class="tile tile-1">
+                        <div class="tile-icon">◇</div>
+                        <div class="tile-label">Students</div>
+                    </div>
+
+                    <div class="tile tile-2">
+                        <div class="tile-icon">▦</div>
+                        <div class="tile-label">Courses</div>
+                    </div>
+
+                    <div class="tile tile-3">
+                        <div class="tile-icon">↗</div>
+                        <div class="tile-label">Reports</div>
+                    </div>
+                </div>
+
+                <div class="chart-box">
+                    <div class="chart-bar bar-1"></div>
+                    <div class="chart-bar bar-2"></div>
+                    <div class="chart-bar bar-3"></div>
+                    <div class="chart-bar bar-4"></div>
+                    <div class="chart-bar bar-5"></div>
+                    <div class="chart-bar bar-6"></div>
+                    <div class="chart-bar bar-7"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="left-copy">
+            <div class="left-line"></div>
+
+            <h1>Academic management,<br>simplified.</h1>
+
+            <p>
+                A centralised workspace for academic administration.
+            </p>
+
+            <div class="features">
+                <div class="feature-item">
+                    <span class="feature-dot"></span>
+                    <span>Course management</span>
+                </div>
+
+                <div class="feature-item">
+                    <span class="feature-dot"></span>
+                    <span>Student administration</span>
+                </div>
+
+                <div class="feature-item">
+                    <span class="feature-dot"></span>
+                    <span>Academic reports</span>
+                </div>
+            </div>
+
+            <div class="left-footer">
+                &copy; 2026 UniXStudy
+            </div>
+        </div>
+    </section>
+
+    <section class="right-panel">
+        <div class="bg-motion" aria-hidden="true">
+            <div class="motion-orb one"></div>
+            <div class="motion-orb two"></div>
+            <div class="motion-orb three"></div>
+            <div class="motion-ring one"></div>
+            <div class="motion-ring two"></div>
+        </div>
+
+        <div class="login-card">
+            <div class="eyebrow">Administrator Access</div>
+
+            <h2>Sign in</h2>
+
+            <p>Access your administrator workspace.</p>
+
+            <form id="loginForm">
+                <div class="input-group">
+                    <label for="email">Email Address</label>
+                    <input
+                        id="email"
+                        type="email"
+                        placeholder="Enter your email"
+                        autocomplete="username"
+                        required>
+                </div>
+
+                <div class="input-group">
+                    <label for="password">Password</label>
+                    <input
+                        id="password"
+                        type="password"
+                        placeholder="Enter your password"
+                        autocomplete="current-password"
+                        required>
+                    <button
+                        type="button"
+                        class="toggle-password"
+                        id="togglePassword">Show</button>
+                </div>
+
+                <div id="error" role="alert"></div>
+
+                <button
+                    type="submit"
+                    id="signIn"
+                    class="submit">Sign In</button>
+            </form>
+
+            <div class="security">Authorised personnel only</div>
+        </div>
+    </section>
+
+</main>
+
+<script>
+const form = document.getElementById('loginForm');
+const password = document.getElementById('password');
+const toggle = document.getElementById('togglePassword');
+const error = document.getElementById('error');
+const button = document.getElementById('signIn');
+
+toggle.addEventListener('click', () => {
+    const hidden = password.type === 'password';
+    password.type = hidden ? 'text' : 'password';
+    toggle.textContent = hidden ? 'Hide' : 'Show';
+});
+
+form.addEventListener('submit', async event => {
+    event.preventDefault();
+
+    error.textContent = '';
+    button.disabled = true;
+    button.textContent = 'Signing in...';
+
+    try {
+        const response = await fetch('/admin/web-login', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                email: document.getElementById('email').value.trim(),
+                password: password.value
+            })
+        });
+
+        if (!response.ok) {
+            error.textContent =
+                'Login failed. Check credentials and administrator access.';
+            return;
+        }
+
+        window.location.href = '/admin/dashboard';
+
+    } catch (e) {
+        error.textContent =
+            'Unable to connect. Please try again.';
+    } finally {
+        button.disabled = false;
+        button.textContent = 'Sign In';
+    }
+});
+</script>
+
+
+
+
+
+
+
+<!-- LOGIN_SECURITY_UI_START -->
+<script src="/static/js/login_security.js?v=minimal-lock4"></script>
+<!-- LOGIN_SECURITY_UI_END -->
+
+<!-- FINAL_LOCK_UI_START -->
+
+<style>
+
+html body .login-lock-notice {
+
+    background: transparent !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+
+    padding: 0 !important;
+    margin: 9px 0 0 !important;
+
+    color: #8797ae !important;
+    font-size: 12px !important;
+    font-weight: 400 !important;
+
+    text-align: center !important;
+    line-height: 1.5 !important;
+}
+
+html body .login-lock-notice[hidden] {
+    display: none !important;
+}
+
+html body button.login-locked,
+html body button.login-locked:disabled {
+
+    background: #dfe5ef !important;
+    background-image: none !important;
+
+    color: #657d9b !important;
+    opacity: 1 !important;
+
+    border: none !important;
+    box-shadow: none !important;
+
+    border-radius: 8px !important;
+
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 8px !important;
+
+    cursor: not-allowed !important;
+    transform: none !important;
+
+    font-weight: 600 !important;
+    font-variant-numeric: tabular-nums;
+
+    transition: none !important;
+}
+
+html body button.login-locked svg {
+
+    width: 17px !important;
+    height: 17px !important;
+
+    fill: none !important;
+    stroke: currentColor !important;
+
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+
+    flex-shrink: 0;
+}
+
+</style>
+
+<script>
+
+window.addEventListener("DOMContentLoaded", () => {
+
+    const submit = document.querySelector(
+        'form button[type="submit"], form .submit'
+    );
+
+    const notice = document.querySelector(
+        ".login-lock-notice"
+    );
+
+    if (!submit || !notice) {
+
+        console.warn("[LOCK UI] Elements not found");
+
+        return;
+    }
+
+    const lockIcon = `
+        <svg viewBox="0 0 24 24"
+             aria-hidden="true">
+            <rect x="5" y="10"
+                  width="14" height="11" rx="2"/>
+            <path d="M8 10V7a4 4 0 0 1 8 0v3"/>
+            <path d="M12 14v3"/>
+        </svg>
+    `;
+
+    function updateLockDesign() {
+
+        const text = submit.textContent.trim();
+
+        const locked =
+            submit.classList.contains("login-locked");
+
+        if (!locked) return;
+
+        // Place the explanation below Sign In.
+
+        if (submit.nextElementSibling !== notice) {
+
+            submit.after(notice);
+
+        }
+
+        const message =
+            "This account is temporarily locked.";
+
+        if (notice.textContent !== message) {
+
+            notice.textContent = message;
+
+        }
+
+        // Preserve the original countdown.
+
+        const match = text.match(
+            /Try again in\s+(\d+):(\d+)/i
+        );
+
+        if (!match) return;
+
+        const seconds =
+            Number(match[1]) * 60 +
+            Number(match[2]);
+
+        const time =
+            String(Math.floor(seconds / 60))
+                .padStart(2, "0") +
+            ":" +
+            String(seconds % 60)
+                .padStart(2, "0");
+
+        const label = "Try again in " + time;
+
+        if (
+            !submit.querySelector("svg") ||
+            submit.textContent.trim() !== label
+        ) {
+
+            submit.innerHTML =
+                lockIcon +
+                "<span>" + label + "</span>";
+
+        }
+
+    }
+
+    const observer = new MutationObserver(
+        updateLockDesign
+    );
+
+    observer.observe(submit, {
+
+        attributes: true,
+        attributeFilter: ["class", "disabled"],
+        childList: true,
+        subtree: true
+
+    });
+
+    observer.observe(notice, {
+
+        attributes: true,
+        childList: true,
+        subtree: true
+
+    });
+
+    updateLockDesign();
+
+    console.log("[LOCK UI] Final design loaded");
+
+});
+
+</script>
+
+<!-- FINAL_LOCK_UI_END -->
+
+</body>
+</html>

@@ -1,0 +1,18 @@
+# Project backups
+/_project_backups/
+**/backup_*/
+*.dart.backup_*
+/unixstudy_structure_report.txt
+# Environment secrets
+.env
+.env.*
+!.env.example
+# Python
+__pycache__/
+*.pyc
+.venv/
+# Flutter build output
+**/build/
+**/.dart_tool/
+
+backend/.env

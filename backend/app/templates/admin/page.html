@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ title }} | UniXStudy</title>
+<link rel="stylesheet" href="/static/css/portal.css?v=activity-click-20261128075812">
+
+<!-- UX_PROFILE_CSS_START -->
+<link rel="stylesheet"
+      href="/static/css/profile_refinement.css?v=unified-profile-final34">
+<!-- UX_PROFILE_CSS_END -->
+</head>
+
+<body>
+
+{% set names = {
+    'dashboard':'Dashboard',
+    'courses':'Courses',
+    'notifications':'Notification Rules',
+    'students':'Users',
+    'usage':'Reports',
+    'audit':'Audit Log',
+    'roles':'Roles & Permissions'
+} %}
+
+<aside class="sidebar">
+    <div class="brand">
+        <img
+            src="/static/images/unixstudy_logo.png"
+            alt="UniXStudy"
+            class="sidebar-full-logo"
+        >
+        <small class="portal-brand-label">
+            ADMIN PORTAL
+        </small>
+    </div>
+
+    
+
+    <nav>
+    {% for item in navigation %}
+        {% if item.key not in ['risk','delivery'] %}
+        <a href="/admin/{{ item.key }}"
+           class="{% if page == item.key or (item.key == 'usage' and page in ['usage','delivery']) %}selected{% endif %}">
+            <span class="nav-icon" data-icon="{{ item.key }}"></span>
+            {{ names.get(item.key,item.title) }}
+        </a>
+        {% endif %}
+    {% endfor %}
+    </nav>
+
+    <footer>
+        <button id="profileBtn" class="nav-button">
+            <span class="nav-icon" data-icon="profile"></span>
+            My Profile
+        </button>
+        <a href="/admin/logout">
+            <span class="nav-icon" data-icon="logout"></span>
+            Log Out
+        </a>
+    </footer>
+</aside>
+
+<div class="workspace">
+<header class="topbar">
+    <div>
+        <strong id="headerTitle">{{ names.get(page,title) }}</strong>
+        <small>UniXStudy Administrator Portal</small>
+    </div>
+    <div class="account">
+        <span class="avatar" id="accountAvatar">{{ admin.name[:1] | upper }}</span>
+        <div>
+            <strong id="accountName">{{ admin.name }}</strong>
+            <small id="accountRole">{{
+        "Super Admin"
+        if admin.role == "SuperAdmin"
+        else admin.role
+    }}</small>
+        </div>
+    </div>
+</header>
+
+<main>
+    <div id="message" hidden></div>
+    <div id="view"></div>
+</main>
+</div>
+
+<dialog id="editor">
+    <form id="editorForm">
+        <h2 id="editorTitle"></h2>
+        <div id="editorFields"></div>
+        <div id="editorError"></div>
+        <div class="dialog-actions">
+            <button type="button" class="secondary"
+                id="cancelBtn">Cancel</button>
+            <button type="submit">Save</button>
+        </div>
+    </form>
+</dialog>
+
+<script>
+let PAGE = {{ page | tojson }};
+const ROLE = {{ admin.role | tojson }};
+const NAV = {{ navigation | tojson }};
+</script>
+<script src="/static/js/portal.js?v=activity-click-20261128075812"></script>
+
+<!-- ADMIN_SESSION_UI_START -->
+
+<script>
+(()=>{
+
+    let lastActivity=Date.now();
+    let lastPing=0;
+    let checking=false;
+    let expired=false;
+    let loginInfo=null;
+
+    const idleLimit=30*60*1000;
+
+    function expire(){
+
+        if(expired)return;
+
+        expired=true;
+
+        location.replace(
+            "/admin/login?reason=session-expired"
+        );
+
+    }
+
+    async function checkSession(){
+
+        if(checking || expired)return;
+
+        if(Date.now()-lastActivity>=idleLimit){
+
+            expire();
+
+            return;
+
+        }
+
+        checking=true;
+
+        try{
+
+            const response=await fetch(
+                "/admin/security/session",
+                {
+                    credentials:"same-origin",
+                    cache:"no-store"
+                }
+            );
+
+            if(response.status===401 ||
+               response.status===403){
+
+                expire();
+
+                return;
+
+            }
+
+            if(response.ok){
+
+                loginInfo=await response.json();
+
+                if(loginInfo.must_change_password)
+                    expire();
+
+            }
+
+        }catch(error){
+
+            // Temporary network errors do not log users out.
+
+        }finally{
+
+            checking=false;
+
+        }
+
+    }
+
+    async function activity(){
+
+        if(expired)return;
+
+        if(Date.now()-lastActivity>=idleLimit){
+
+            expire();
+
+            return;
+
+        }
+
+        lastActivity=Date.now();
+
+        if(Date.now()-lastPing<60000)return;
+
+        lastPing=Date.now();
+
+        try{
+
+            const response=await fetch(
+                "/admin/security/activity",
+                {
+                    method:"POST",
+                    credentials:"same-origin"
+                }
+            );
+
+            if(response.status===401 ||
+               response.status===403){
+
+                expire();
+
+            }
+
+        }catch(error){}
+
+    }
+
+    [
+        "pointerdown",
+        "keydown",
+        "touchstart",
+        "scroll"
+    ].forEach(event=>{
+
+        document.addEventListener(
+            event,activity,
+            {
+                passive:true,
+                capture:true
+            }
+        );
+
+    });
+
+    function showLastLogin(){
+
+        if(!location.pathname.includes("profile"))
+            return;
+
+        if(!loginInfo)return;
+
+        const target=document.querySelector(
+            "#view, #pageContent, main"
+        );
+
+        if(!target)return;
+
+        if(target.querySelector("#adminLastLogin"))
+            return;
+
+        const box=document.createElement("div");
+
+        box.id="adminLastLogin";
+        box.className="panel";
+        box.style.marginTop="18px";
+
+        const title=document.createElement("h3");
+
+        title.textContent="Last Login Information";
+
+        box.append(title);
+
+        [
+            ["Current login",loginInfo.last_login],
+            ["Previous login",loginInfo.previous_login]
+
+        ].forEach(([label,value])=>{
+
+            const heading=document.createElement("strong");
+
+            heading.textContent=label;
+
+            const detail=document.createElement("p");
+
+            detail.style.color="#778195";
+
+            detail.textContent=value
+
+                ?new Date(value*1000).toLocaleString(
+                    "en-GB",
+                    {timeZone:"Asia/Kuala_Lumpur"}
+                )+" (MYT)"
+
+                :"No previous login recorded.";
+
+            box.append(heading,detail);
+
+        });
+
+        target.append(box);
+
+    }
+
+    setInterval(checkSession,30000);
+    setInterval(showLastLogin,1200);
+
+    checkSession();
+
+})();
+</script>
+
+<!-- ADMIN_SESSION_UI_END -->
+
+
+<!-- UX_PROFILE_JS_START -->
+<script src="/static/js/profile_refinement.js?v=unified-profile-final34"></script>
+<!-- UX_PROFILE_JS_END -->
+
+<!-- DASHBOARD_POLISH_START -->
+<script>
+(function(){
+    function pathNow(){
+        return (location.pathname || "").replace(/\/+$/, "");
+    }
+
+    function isDashboard(){
+        return pathNow() === "/admin/dashboard";
+    }
+
+    function norm(text){
+        return (text || "").replace(/\s+/g, " ").trim();
+    }
+
+    function findCardByHeading(pattern){
+        const headings = document.querySelectorAll("h1,h2,h3,h4,h5,h6");
+        for(const heading of headings){
+            if(!pattern.test(norm(heading.textContent))) continue;
+
+            let card = heading.closest(".card, .panel, .section, .box, .content-card, .dashboard-card, .surface");
+            if(card) return card;
+
+            card = heading.parentElement;
+            while(card && card !== document.body){
+                if(card.querySelectorAll("button,a,input,canvas,table").length > 0 && card.children.length > 1){
+                    return card;
+                }
+                card = card.parentElement;
+            }
+        }
+        return null;
+    }
+
+    function commonParent(a, b){
+        if(!a || !b) return null;
+
+        const seen = new Set();
+        let cur = a;
+        while(cur){
+            seen.add(cur);
+            cur = cur.parentElement;
+        }
+
+        cur = b;
+        while(cur){
+            if(seen.has(cur)) return cur;
+            cur = cur.parentElement;
+        }
+
+        return null;
+    }
+
+    function findRecentList(card){
+        if(!card) return null;
+
+        let best = null;
+        const descendants = card.querySelectorAll("div, section, article, ul, ol");
+        for(const el of descendants){
+            const kids = Array.from(el.children);
+            if(kids.length < 3) continue;
+
+            const score = kids.filter(child => /\d{1,2}\/\d{1,2}\/\d{4}|am|pm/i.test(norm(child.textContent))).length;
+            if(score >= 2){
+                best = el;
+                break;
+            }
+        }
+
+        if(!best) best = card;
+        best.classList.add("ux-dashboard-recent-scroll");
+        return best;
+    }
+
+    function hideLoginRelatedActivity(card){
+        if(!card) return;
+
+        const rx = /(administrator authentication|administrator login successful|administrator login failed|sign in successful|sign in failed|login successful|login failed)/i;
+        const blocks = new Set();
+
+        card.querySelectorAll("div, li, article, section, p, h4, h5, h6, span").forEach(el => {
+            const text = norm(el.textContent);
+            if(!text || !rx.test(text)) return;
+
+            let block = el;
+            while(block && block !== card){
+                const parent = block.parentElement;
+                if(!parent || parent === card) break;
+                if(parent.children.length > 1) break;
+                block = parent;
+            }
+
+            if(block && block !== card){
+                blocks.add(block);
+            }
+        });
+
+        blocks.forEach(block => {
+            const text = norm(block.textContent);
+            if(rx.test(text)){
+                block.style.display = "none";
+                block.setAttribute("data-dashboard-login-hidden", "1");
+            }
+        });
+
+        const visibleItems = Array.from(card.querySelectorAll("div, li, article, section"))
+            .filter(el => el.offsetParent !== null)
+            .filter(el => !el.hasAttribute("data-dashboard-login-hidden"))
+            .filter(el => /course|notification|template|archive|restore|update|delete|insert|deactivate|activate|created|added|edited/i.test(norm(el.textContent)));
+
+        let note = card.querySelector(".ux-dashboard-empty-note");
+
+        if(Array.from(blocks).length > 0 && visibleItems.length === 0){
+            if(!note){
+                note = document.createElement("div");
+                note.className = "ux-dashboard-empty-note";
+                note.textContent = "No recent non-login activity yet.";
+                card.appendChild(note);
+            }
+        }else if(note){
+            note.remove();
+        }
+    }
+
+    function beautifyQuickActions(card){
+        if(!card) return;
+
+        let holder = card.querySelector(".ux-dashboard-quick-actions");
+        if(holder) return;
+
+        holder = document.createElement("div");
+        holder.className = "ux-dashboard-quick-actions";
+
+        const buttons = Array.from(card.querySelectorAll("a, button"))
+            .filter(el => !/view audit log/i.test(norm(el.textContent)));
+
+        const moved = new Set();
+
+        buttons.forEach(btn => {
+            if(moved.has(btn)) return;
+            moved.add(btn);
+            holder.appendChild(btn);
+        });
+
+        if(holder.children.length > 0){
+            card.appendChild(holder);
+        }
+    }
+
+    function polishDashboard(){
+        const onDashboard = isDashboard();
+        document.body.classList.toggle("ux-dashboard-polish", onDashboard);
+
+        if(!onDashboard) return;
+
+        const recentCard = findCardByHeading(/^recent activity$/i);
+        const quickCard = findCardByHeading(/^quick actions$/i);
+
+        if(!recentCard || !quickCard) return;
+
+        recentCard.classList.add("ux-dashboard-recent-card");
+        quickCard.classList.add("ux-dashboard-quick-card");
+
+        const parent = commonParent(recentCard, quickCard);
+        if(parent){
+            parent.classList.add("ux-dashboard-two-col");
+        }
+
+        
+        
+        beautifyQuickActions(quickCard);
+    }
+
+    function runPolish(){
+        polishDashboard();
+        requestAnimationFrame(polishDashboard);
+        setTimeout(polishDashboard, 120);
+        setTimeout(polishDashboard, 350);
+    }
+
+    ["pushState","replaceState"].forEach(method => {
+        const original = history[method];
+        history[method] = function(){
+            const out = original.apply(this, arguments);
+            runPolish();
+            return out;
+        };
+    });
+
+    window.addEventListener("popstate", runPolish);
+    document.addEventListener("DOMContentLoaded", runPolish);
+
+    const observer = new MutationObserver(() => {
+        if(isDashboard() || document.body.classList.contains("ux-dashboard-polish")){
+            runPolish();
+        }
+    });
+
+    observer.observe(document.documentElement, {
+        childList:true,
+        subtree:true
+    });
+})();
+</script>
+<!-- DASHBOARD_POLISH_END -->
+
+</body>
+
+</html>
