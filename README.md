@@ -309,47 +309,6 @@ If the original hosted environment is used for assessment, provide access arrang
 
 The catalogue can contain university-sourced course information as well as internally generated development course options. Generated options are not verified official university curricula; internal codes and curriculum metadata distinguish their origin. Students should confirm actual subject codes, credit hours, and course requirements with their institution. Seeded account activity is test data, not evidence of real student adoption.
 
-## Testing
-
-Recorded local automated test results on December 11, 2026, after source-comment cleanup, before the final source-code commit (`72b7139`):
-
-| Check | Recorded result |
-| --- | --- |
-| Backend Pytest | 68 passed |
-| Flutter Test | 8 passed |
-| Flutter Analyze | No issues found |
-
-These results were recorded in the local terminal. They are not a live CI status; rerun the checks after changing the source code.
-
-Run backend checks:
-
-```powershell
-cd backend
-.\.venv\Scripts\python.exe -m compileall -q app
-.\.venv\Scripts\python.exe -m pytest -q
-```
-
-Run frontend checks from the repository root:
-
-```powershell
-cd frontend
-flutter analyze --no-pub
-flutter test --no-pub
-```
-
-The automated tests cover academic risk, early-risk rules, study-hour recommendations, timetable constraints, GPA calculations, remaining-duration recovery, optional exam dates, and student goal isolation. They do not independently prove all Android screens, live database writes, RLS policies, notification delivery, or administrator browser interactions. Perform separate end-to-end checks using authorized test accounts before release.
-
-## Troubleshooting
-
-| Issue | What to check |
-| --- | --- |
-| Backend does not start | Python environment, installed requirements, and local `.env` configuration. |
-| App cannot connect to API | Backend health, USB debugging, `adb devices`, ADB reverse, and API base URL. |
-| Login or database operations fail | Matching Supabase project settings, account status, JWT session, and RLS policies. |
-| Automatic recovery remains pending | Worker startup logs, server-only recovery key, saved availability, examination deadlines, and recovery RPC configuration. |
-| Recovered session still appears in the old calendar slot | Confirm the replacement's `RescheduledFromID`, refresh the timetable, and verify the active-schedule filtering across weeks. |
-| Admin login fails | Authorized admin account, active status, role assignment, and server-side secret configuration. |
-
 ## Limitations and future improvements
 
 - Expand and verify programme-specific course catalogues using official university sources.
@@ -357,10 +316,6 @@ The automated tests cover academic risk, early-risk rules, study-hour recommenda
 - Strengthen deployment monitoring and background worker reliability.
 - Evaluate recommendation and risk-assessment effectiveness with real user studies.
 - Extend platform compatibility and accessibility testing.
-
-## Submission contents
-
-The system archive should contain the backend and Flutter source, administrator templates and static assets, dependency manifests, test files, and `README.txt`. This Markdown README provides the extended repository documentation. Include a sanitized database setup or separate setup instructions if available. Generated build caches, Python virtual environments, local secrets, patch backups, and personal data are not required for source-code assessment. The Project II portfolio, A1 poster, and Form 4 are separate assessment deliverables.
 
 ## Author
 
