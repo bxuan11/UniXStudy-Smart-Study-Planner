@@ -31,3 +31,6 @@ key.properties
 *.backup
 *.bak
 frontend/flutter_*.png
+
+/Start_UniXStudy.bat
+/start_unixstudy.ps1

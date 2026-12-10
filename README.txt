@@ -67,8 +67,6 @@ frontend/assets/        Application assets
 frontend/test/          Flutter automated tests
 frontend/pubspec.yaml   Flutter dependencies
 frontend/pubspec.lock   Resolved Flutter dependencies
-Start_UniXStudy.bat     Windows startup launcher
-start_unixstudy.ps1     Windows startup script
 README.txt              System setup and usage instructions
 
 
@@ -137,8 +135,6 @@ Open a second PowerShell terminal in the project root and execute:
 The application uses the local backend at http://127.0.0.1:8000 through ADB reverse. For multiple connected devices, select the appropriate device using adb -s <device-id> and flutter run -d <device-id>.
 
 For an emulator without ADB reverse, the backend address may need to be changed to http://10.0.2.2:8000. Check the API URL in frontend/lib/services/auth_service.dart and any other service-specific URLs. The public Supabase configuration in frontend/lib/main.dart must correspond to the authorized database project.
-
-The Windows launcher can also be used with the original development setup. Its ADB path and device ID may need to be adjusted on another computer.
 
 
 8. ADMINISTRATOR WEB PORTAL SETUP

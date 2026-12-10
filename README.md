@@ -144,8 +144,6 @@ UniXStudy/
 │   ├── test/
 │   ├── pubspec.yaml
 │   └── pubspec.lock
-├── Start_UniXStudy.bat
-├── start_unixstudy.ps1
 ├── README.txt
 └── README.md
 ```
@@ -255,10 +253,6 @@ The existing physical Android development setup uses `http://127.0.0.1:8000` wit
 
 Visit [http://127.0.0.1:8000/admin/login](http://127.0.0.1:8000/admin/login) and sign in with an authorized administrator account. Admin and SuperAdmin permissions depend on the role and permission records in Supabase. Student credentials do not grant administrative privileges.
 
-### Optional: one-click Windows launcher
-
-The repository includes `Start_UniXStudy.bat` and `start_unixstudy.ps1`. These scripts support the original Windows/USB development setup. Before using them on another computer, check the configured ADB path and Android device ID. The manual instructions above are the portable alternative.
-
 ## System workflow
 
 1. Set up the academic profile and select courses.
@@ -366,7 +360,7 @@ The automated tests cover academic risk, early-risk rules, study-hour recommenda
 
 ## Submission contents
 
-The system archive should contain the backend and Flutter source, administrator templates and static assets, dependency manifests, test files, startup scripts, and `README.txt`. This Markdown README provides the extended repository documentation. Include a sanitized database setup or separate setup instructions if available. Generated build caches, Python virtual environments, local secrets, patch backups, and personal data are not required for source-code assessment. The Project II portfolio, A1 poster, and Form 4 are separate assessment deliverables.
+The system archive should contain the backend and Flutter source, administrator templates and static assets, dependency manifests, test files, and `README.txt`. This Markdown README provides the extended repository documentation. Include a sanitized database setup or separate setup instructions if available. Generated build caches, Python virtual environments, local secrets, patch backups, and personal data are not required for source-code assessment. The Project II portfolio, A1 poster, and Form 4 are separate assessment deliverables.
 
 ## Author
 
