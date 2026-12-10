@@ -1,7 +1,7 @@
-// UX_REPORT_UI_V2
+
 import '../../theme/report_ui.dart';
 import '../academic/academic_explanation_page.dart';
-// UX_ACADEMIC_CLOUD_V1
+
 import '../../services/student_local_storage.dart';
 import '../../services/study_timetable_service.dart';
 import '../academic/gpa_what_if_page.dart';
@@ -115,7 +115,7 @@ class _StudyProgressPageState extends State<StudyProgressPage> {
     loadProgress();
   }
 
-  // UX_FIRST_SEMESTER_PROGRESS_V1
+  
   Future<Map<String, dynamic>>? _academicGoalFuture;
 
   double? _academicNumber(dynamic raw) {
@@ -169,8 +169,8 @@ class _StudyProgressPageState extends State<StudyProgressPage> {
     setState(() => _academicGoalFuture = _loadAcademicGoal());
   }
 
-  // UX_GOAL_PROGRESS_NAV_V1
-  // UX_STUDY_PROGRESS_DETAIL_CARDS_V1
+  
+  
   bool _insightsExpanded = false;
   bool _sessionsExpanded = false;
 
@@ -216,26 +216,29 @@ class _StudyProgressPageState extends State<StudyProgressPage> {
                           children: [
                             heading(title),
                             const SizedBox(height: 3),
-                            Text(subtitle, style: theme.textTheme.bodySmall?.copyWith(
-                              color: colors.onSurfaceVariant,
-                            )),
+                            Text(
+                              subtitle,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
                           ],
                         ),
                       ),
                       const SizedBox(width: 6),
-                      Icon(expanded ? Icons.keyboard_arrow_up_rounded
-                          : Icons.keyboard_arrow_down_rounded,
-                          color: colors.primary),
+                      Icon(
+                        expanded
+                            ? Icons.keyboard_arrow_up_rounded
+                            : Icons.keyboard_arrow_down_rounded,
+                        color: colors.primary,
+                      ),
                     ],
                   ),
                 ),
               ),
             ),
           ),
-          if (expanded) ...[
-            const SizedBox(height: 12),
-            ...children,
-          ],
+          if (expanded) ...[const SizedBox(height: 12), ...children],
         ],
       ),
     );
@@ -272,95 +275,119 @@ class _StudyProgressPageState extends State<StudyProgressPage> {
           subtitle: '${rows.length} courses · Weekly study targets',
           icon: Icons.menu_book_outlined,
           expanded: _insightsExpanded,
-          onToggle: () => setState(() => _insightsExpanded = !_insightsExpanded),
+          onToggle: () =>
+              setState(() => _insightsExpanded = !_insightsExpanded),
           children: [
-            // UX_COURSE_INSIGHTS_LIST_V2
+            
             Divider(height: 1, color: colors.outlineVariant.withAlpha(120)),
             for (var i = 0; i < rows.length; i++) ...[
               if (i > 0)
                 Divider(height: 1, color: colors.outlineVariant.withAlpha(100)),
-              Builder(builder: (context) {
-                final row = rows[i];
-                final target = duration(row['SuggestedStudyHours'] ?? row['RecommendedHours']);
-                final adjustment = _academicNumber(row['GoalAdditionalHours']);
-                return Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: () => Navigator.of(context).push<void>(
-                      MaterialPageRoute<void>(
-                        builder: (_) => AcademicExplanationPage(
-                          course: row,
-                          riskMode: false,
+              Builder(
+                builder: (context) {
+                  final row = rows[i];
+                  final target = duration(
+                    row['SuggestedStudyHours'] ?? row['RecommendedHours'],
+                  );
+                  final adjustment = _academicNumber(
+                    row['GoalAdditionalHours'],
+                  );
+                  return Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => Navigator.of(context).push<void>(
+                        MaterialPageRoute<void>(
+                          builder: (_) => AcademicExplanationPage(
+                            course: row,
+                            riskMode: false,
+                          ),
                         ),
                       ),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 2),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          Expanded(
-                            flex: 3,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  row['CourseName']?.toString() ?? 'Course',
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                    height: 1.3,
-                                  ),
-                                ),
-                                if (adjustment != null && adjustment != 0) ...[
-                                  const SizedBox(height: 6),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                                    decoration: BoxDecoration(
-                                      color: colors.primary.withValues(alpha: 0.09),
-                                      borderRadius: BorderRadius.circular(8),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 14,
+                          horizontal: 2,
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Expanded(
+                              flex: 3,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    row['CourseName']?.toString() ?? 'Course',
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                      height: 1.3,
                                     ),
-                                    child: Text(
-                                      'Goal ${adjustment > 0 ? '+' : '-'}${duration(adjustment.abs())}',
-                                      style: theme.textTheme.labelSmall?.copyWith(
-                                        color: colors.primary,
-                                        fontWeight: FontWeight.w600,
+                                  ),
+                                  if (adjustment != null &&
+                                      adjustment != 0) ...[
+                                    const SizedBox(height: 6),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 7,
+                                        vertical: 3,
                                       ),
+                                      decoration: BoxDecoration(
+                                        color: colors.primary.withValues(
+                                          alpha: 0.09,
+                                        ),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        'Goal ${adjustment > 0 ? '+' : '-'}${duration(adjustment.abs())}',
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(
+                                              color: colors.primary,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              flex: 2,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Text(
+                                    target,
+                                    textAlign: TextAlign.end,
+                                    style: theme.textTheme.titleSmall?.copyWith(
+                                      color: colors.primary,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    'per week',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: colors.onSurfaceVariant,
                                     ),
                                   ),
                                 ],
-                              ],
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            flex: 2,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Text(
-                                  target,
-                                  textAlign: TextAlign.end,
-                                  style: theme.textTheme.titleSmall?.copyWith(
-                                    color: colors.primary,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                const SizedBox(height: 3),
-                                Text('per week', style: theme.textTheme.labelSmall?.copyWith(
-                                  color: colors.onSurfaceVariant,
-                                )),
-                              ],
+                            const SizedBox(width: 6),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              size: 19,
+                              color: colors.primary,
                             ),
-                          ),
-                          const SizedBox(width: 6),
-                          Icon(Icons.chevron_right_rounded, size: 19, color: colors.primary),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                );
-              }),
+                  );
+                },
+              ),
             ],
           ],
         );
@@ -368,7 +395,7 @@ class _StudyProgressPageState extends State<StudyProgressPage> {
     );
   }
 
-  // UX_ACADEMIC_GOAL_SHARED_CARD_V2
+  
   bool _goalCardExpanded = false;
 
   Widget _academicGoalSummary() {
@@ -411,84 +438,88 @@ class _StudyProgressPageState extends State<StudyProgressPage> {
         String label(double? n) => n == null ? 'Not set' : n.toStringAsFixed(2);
         return _progressDetailCard(
           title: 'Academic Goal',
-          subtitle: pending ? 'Loading saved goal...' : snapshot.hasError
-                ? 'Unable to load saved goal'
-                : target == null ? 'Set your CGPA target'
-                : 'Target CGPA: ${label(target)}',
+          subtitle: pending
+              ? 'Loading saved goal...'
+              : snapshot.hasError
+              ? 'Unable to load saved goal'
+              : target == null
+              ? 'Set your CGPA target'
+              : 'Target CGPA: ${label(target)}',
           icon: Icons.track_changes,
           expanded: _goalCardExpanded,
-          onToggle: () => setState(() => _goalCardExpanded = !_goalCardExpanded),
+          onToggle: () =>
+              setState(() => _goalCardExpanded = !_goalCardExpanded),
           children: [
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  onPressed: _openAcademicGoal,
-                  icon: const Icon(Icons.arrow_forward_rounded, size: 18),
-                  label: const Text('Manage goal'),
-                ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: _openAcademicGoal,
+                icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+                label: const Text('Manage goal'),
               ),
-              if (pending)
-                const LinearProgressIndicator()
-              else if (snapshot.hasError)
-                const Text('Unable to load saved academic goal.')
-              else ...[
-                Row(
-                  children: [
-                    metric(
-                      'Previous CGPA',
-                      first ? 'N/A' : label(validHistory ? previous : null),
-                    ),
-                    const SizedBox(width: 12),
-                    metric('Target CGPA', label(target)),
-                  ],
-                ),
-                const Divider(height: 24),
-                Row(
-                  children: [
-                    metric(
-                      'Completed credits',
-                      first
-                          ? '0'
-                          : validHistory
-                          ? credits.toStringAsFixed(1)
-                          : 'Not set',
-                    ),
-                    const SizedBox(width: 12),
-                    metric(
-                      'Target Semester GPA',
-                      target != null && required == null
-                          ? 'Unavailable'
-                          : label(required),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
+            ),
+            if (pending)
+              const LinearProgressIndicator()
+            else if (snapshot.hasError)
+              const Text('Unable to load saved academic goal.')
+            else ...[
+              Row(
+                children: [
+                  metric(
+                    'Previous CGPA',
+                    first ? 'N/A' : label(validHistory ? previous : null),
+                  ),
+                  const SizedBox(width: 12),
+                  metric('Target CGPA', label(target)),
+                ],
+              ),
+              const Divider(height: 24),
+              Row(
+                children: [
+                  metric(
+                    'Completed credits',
+                    first
+                        ? '0'
+                        : validHistory
+                        ? credits.toStringAsFixed(1)
+                        : 'Not set',
+                  ),
+                  const SizedBox(width: 12),
+                  metric(
+                    'Target Semester GPA',
+                    target != null && required == null
+                        ? 'Unavailable'
+                        : label(required),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                target == null
+                    ? 'No applied goal. Set a target in GPA & CGPA What-if.'
+                    : data['verified'] == true
+                    ? 'Applied goal synced to your account. Used for new study plans.'
+                    : 'Goal saved. Current recommendations could not be verified.',
+                style: theme.textTheme.bodySmall,
+              ),
+              if (first)
                 Text(
-                  target == null
-                      ? 'No applied goal. Set a target in GPA & CGPA What-if.'
-                      : data['verified'] == true
-                      ? 'Applied goal synced to your account. Used for new study plans.'
-                      : 'Goal saved. Current recommendations could not be verified.',
+                  'First semester: no previous CGPA.',
                   style: theme.textTheme.bodySmall,
                 ),
-                if (first)
-                  Text(
-                    'First semester: no previous CGPA.',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                if (validHistory)
-                  Text(
-                    'Previous results are self-reported.',
-                    style: theme.textTheme.bodySmall,
-                  ),
-              ],
+              if (validHistory)
+                Text(
+                  'Previous results are self-reported.',
+                  style: theme.textTheme.bodySmall,
+                ),
             ],
+          ],
         );
       },
     );
   }
 
-  // UX_PROGRESS_LOADING_V2
+  
   Future<void> loadProgress({bool refreshGoal = true}) async {
     if (!mounted) return;
     final id = ++requestId;
@@ -503,24 +534,27 @@ class _StudyProgressPageState extends State<StudyProgressPage> {
     debugPrint('[STUDY_PROGRESS] History request started: $from to $to');
 
     try {
-      final response = await EnrollmentService.request(
-        'GET',
-        '/session-progress/history',
-        query: {'start_date': from, 'end_date': to},
-      ).timeout(
-        const Duration(seconds: 20),
-        onTimeout: () => throw Exception(
-          'Study history request timed out. Please retry.',
-        ),
-      );
+      final response =
+          await EnrollmentService.request(
+            'GET',
+            '/session-progress/history',
+            query: {'start_date': from, 'end_date': to},
+          ).timeout(
+            const Duration(seconds: 20),
+            onTimeout: () => throw Exception(
+              'Study history request timed out. Please retry.',
+            ),
+          );
       if (!mounted || id != requestId) return;
 
       if (response is! Map || response['Sessions'] is! List) {
         throw const FormatException('Invalid study history response.');
       }
       final raw = response['Sessions'] as List;
-      final records = raw.whereType<Map>()
-          .map((x) => Map<String, dynamic>.from(x)).toList();
+      final records = raw
+          .whereType<Map>()
+          .map((x) => Map<String, dynamic>.from(x))
+          .toList();
 
       setState(() {
         sessions = records;
@@ -530,24 +564,31 @@ class _StudyProgressPageState extends State<StudyProgressPage> {
           courseFilter = 'All';
         }
       });
-      debugPrint('[STUDY_PROGRESS] History loaded: ${records.length} records (${watch.elapsedMilliseconds}ms)');
+      debugPrint(
+        '[STUDY_PROGRESS] History loaded: ${records.length} records (${watch.elapsedMilliseconds}ms)',
+      );
     } catch (e) {
       if (!mounted || id != requestId) return;
       setState(() {
         error = e.toString().replaceFirst('Exception: ', '');
         loading = false;
       });
-      debugPrint('[STUDY_PROGRESS] History failed (${watch.elapsedMilliseconds}ms): $error');
+      debugPrint(
+        '[STUDY_PROGRESS] History failed (${watch.elapsedMilliseconds}ms): $error',
+      );
       AppPopup.show(context, message: error!, type: AppPopupType.error);
     } finally {
       watch.stop();
       // Optional goal preview must not compete with the initial history request.
       // A date/filter change does not require another account-level goal preview.
-      if (mounted && id == requestId &&
+      if (mounted &&
+          id == requestId &&
           (refreshGoal || _academicGoalFuture == null)) {
-        setState(() => _academicGoalFuture = _loadAcademicGoal().timeout(
-          const Duration(seconds: 25),
-        ));
+        setState(
+          () => _academicGoalFuture = _loadAcademicGoal().timeout(
+            const Duration(seconds: 25),
+          ),
+        );
       }
     }
   }
@@ -589,7 +630,7 @@ class _StudyProgressPageState extends State<StudyProgressPage> {
     loadProgress(refreshGoal: false);
   }
 
-  // UX_STUDY_PERIOD_PICKER_V2
+  
 
   String get selectPeriodLabel {
     switch (period) {
@@ -1112,8 +1153,7 @@ class _StudyProgressPageState extends State<StudyProgressPage> {
   String courseName(Map<String, dynamic> s) =>
       s['CourseName']?.toString() ?? 'Course unavailable';
 
-  String courseCode(Map<String, dynamic> s) =>
-      s['CourseCode']?.toString() ?? '';
+  
 
   String courseKey(Map<String, dynamic> s) => s['StudentCourseID'].toString();
 
@@ -1246,7 +1286,7 @@ class _StudyProgressPageState extends State<StudyProgressPage> {
     ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
   );
 
-  // UX_COMPACT_STUDY_STAT_V1
+  
 
   Widget compactStatSurface({
     required String label,
@@ -1889,14 +1929,6 @@ class _StudyProgressPageState extends State<StudyProgressPage> {
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    if (courseCode(s).isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text(
-                          courseCode(s),
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ),
                   ],
                 ),
               ),
@@ -2009,27 +2041,27 @@ class _StudyProgressPageState extends State<StudyProgressPage> {
           spacing: 4,
           runSpacing: 4,
           children: [
-              for (final status in [
-                'All',
-                'Completed',
-                'Missed',
-                'Planned',
-                'Rescheduled',
-              ])
-                Padding(
-                  padding: const EdgeInsets.only(right: 7),
-                  child: ChoiceChip(
-                    label: Text(status),
-                    selected: statusFilter == status,
-                    onSelected: (_) {
-                      setState(() {
-                        statusFilter = status;
-                        visibleCount = 10;
-                      });
-                    },
-                  ),
+            for (final status in [
+              'All',
+              'Completed',
+              'Missed',
+              'Planned',
+              'Rescheduled',
+            ])
+              Padding(
+                padding: const EdgeInsets.only(right: 7),
+                child: ChoiceChip(
+                  label: Text(status),
+                  selected: statusFilter == status,
+                  onSelected: (_) {
+                    setState(() {
+                      statusFilter = status;
+                      visibleCount = 10;
+                    });
+                  },
                 ),
-            ],
+              ),
+          ],
         ),
       ],
     );
@@ -2059,142 +2091,155 @@ class _StudyProgressPageState extends State<StudyProgressPage> {
     final visible = filteredSessions;
 
     return Scaffold(
-      body: UniReportPageBody(title: const Text('Study Progress'),
-        showTitle: !widget.embedded, allowBack: true, controls: [], child: UniPullRefresh(
-        onRefresh: loadProgress,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
-          children: [
-            if (!widget.embedded) ...[
-            Text(
-              'Your study journey',
-              style: Theme.of(
-                context,
-              ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 5),
-            Text(
-              'Track your learning habits and progress.',
-              style: TextStyle(color: colors.onSurfaceVariant, fontSize: 13),
-            ),
-            const SizedBox(height: 20),
-            ],
-            periodSelector(),
-            const SizedBox(height: 10),
-            dateSelector(),
-            const SizedBox(height: 12),
-
-            if (loading)
-              skeleton()
-            else if (error != null)
-              surface(
-                Column(
-                  children: [
-                    Icon(
-                      Icons.cloud_off_outlined,
-                      size: 36,
-                      color: colors.error,
-                    ),
-                    const SizedBox(height: 12),
-                    const Text('Unable to load study progress.'),
-                    const SizedBox(height: 6),
-                    Text(error!, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodySmall),
-                    TextButton(
-                      onPressed: loadProgress,
-                      child: const Text('Try Again'),
-                    ),
-                  ],
+      body: UniReportPageBody(
+        title: const Text('Study Progress'),
+        showTitle: !widget.embedded,
+        allowBack: true,
+        controls: [],
+        child: UniPullRefresh(
+          onRefresh: loadProgress,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
+            children: [
+              if (!widget.embedded) ...[
+                Text(
+                  'Your study journey',
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
-              )
-            else ...[
-              totalSessionRecordsCard(),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(child: statCard('Completed')),
-                  const SizedBox(width: 10),
-                  Expanded(child: statCard('Missed')),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(child: statCard('Planned')),
-                  const SizedBox(width: 10),
-                  Expanded(child: statCard('Rescheduled')),
-                ],
-              ),
-              const SizedBox(height: 14),
-              performanceCard(),
-              const SizedBox(height: 18),
-              activityChart(),
-              const SizedBox(height: 16),
-              _appliedCourseInsights(),
+                const SizedBox(height: 5),
+                Text(
+                  'Track your learning habits and progress.',
+                  style: TextStyle(
+                    color: colors.onSurfaceVariant,
+                    fontSize: 13,
+                  ),
+                ),
+                const SizedBox(height: 20),
+              ],
+              periodSelector(),
+              const SizedBox(height: 10),
+              dateSelector(),
               const SizedBox(height: 12),
-              _progressDetailCard(
-                title: 'Study Sessions',
-                subtitle: '${visible.length} records · ${statusFilter == 'All' ? 'All statuses' : statusFilter}',
-                icon: Icons.event_note_outlined,
-                expanded: _sessionsExpanded,
-                onToggle: () => setState(() => _sessionsExpanded = !_sessionsExpanded),
-                children: [
 
-              filters(),
-              const SizedBox(height: 14),
-
-              if (visible.isEmpty)
+              if (loading)
+                skeleton()
+              else if (error != null)
                 surface(
                   Column(
                     children: [
                       Icon(
-                        Icons.event_busy_outlined,
-                        size: 42,
-                        color: colors.onSurfaceVariant,
+                        Icons.cloud_off_outlined,
+                        size: 36,
+                        color: colors.error,
                       ),
                       const SizedBox(height: 12),
-                      heading('No study sessions'),
+                      const Text('Unable to load study progress.'),
                       const SizedBox(height: 6),
-                      const Text(
-                        'Try another date or filter.',
+                      Text(
+                        error!,
                         textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      TextButton(
+                        onPressed: loadProgress,
+                        child: const Text('Try Again'),
                       ),
                     ],
                   ),
+                )
+              else ...[
+                totalSessionRecordsCard(),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(child: statCard('Completed')),
+                    const SizedBox(width: 10),
+                    Expanded(child: statCard('Missed')),
+                  ],
                 ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(child: statCard('Planned')),
+                    const SizedBox(width: 10),
+                    Expanded(child: statCard('Rescheduled')),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                performanceCard(),
+                const SizedBox(height: 18),
+                activityChart(),
+                const SizedBox(height: 16),
+                _appliedCourseInsights(),
+                const SizedBox(height: 12),
+                _progressDetailCard(
+                  title: 'Study Sessions',
+                  subtitle:
+                      '${visible.length} records · ${statusFilter == 'All' ? 'All statuses' : statusFilter}',
+                  icon: Icons.event_note_outlined,
+                  expanded: _sessionsExpanded,
+                  onToggle: () =>
+                      setState(() => _sessionsExpanded = !_sessionsExpanded),
+                  children: [
+                    filters(),
+                    const SizedBox(height: 14),
 
-              for (final s in visible.take(visibleCount))
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: sessionCard(s),
-                ),
+                    if (visible.isEmpty)
+                      surface(
+                        Column(
+                          children: [
+                            Icon(
+                              Icons.event_busy_outlined,
+                              size: 42,
+                              color: colors.onSurfaceVariant,
+                            ),
+                            const SizedBox(height: 12),
+                            heading('No study sessions'),
+                            const SizedBox(height: 6),
+                            const Text(
+                              'Try another date or filter.',
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
+                        ),
+                      ),
 
-              if (visible.length > visibleCount)
-                OutlinedButton.icon(
-                  onPressed: () => setState(() => visibleCount += 10),
-                  icon: const Icon(Icons.keyboard_arrow_down),
-                  label: const Text('Load more'),
-                ),
+                    for (final s in visible.take(visibleCount))
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: sessionCard(s),
+                      ),
 
-              if (visible.isNotEmpty)
-                Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(8),
-                    child: Text(
-                      'Showing ${visible.length < visibleCount ? visible.length : visibleCount}'
-                      ' of ${visible.length} sessions',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ),
+                    if (visible.length > visibleCount)
+                      OutlinedButton.icon(
+                        onPressed: () => setState(() => visibleCount += 10),
+                        icon: const Icon(Icons.keyboard_arrow_down),
+                        label: const Text('Load more'),
+                      ),
+
+                    if (visible.isNotEmpty)
+                      Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(8),
+                          child: Text(
+                            'Showing ${visible.length < visibleCount ? visible.length : visibleCount}'
+                            ' of ${visible.length} sessions',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
-                ],
-              ),
-            ],
-            const SizedBox(height: 12),
+              ],
+              const SizedBox(height: 12),
               _academicGoalSummary(),
-          ],
+            ],
+          ),
         ),
-      )),
+      ),
     );
   }
 }

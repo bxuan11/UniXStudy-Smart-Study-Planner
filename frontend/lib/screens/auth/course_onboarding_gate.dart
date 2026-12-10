@@ -1,12 +1,15 @@
-// UX_REPORT_UI_V2
+
+
 import '../../theme/report_ui.dart';
+import '../../widgets/session_login_action.dart';
+
 import '../../services/fast_api_cache.dart';
 import 'package:flutter/material.dart';
 import '../../services/auth_service.dart';
 import '../../services/enrollment_service.dart';
 import '../academic/my_courses_page.dart';
 
-// UX_FINAL_COURSE_ONBOARDING: use actual server data, not a device-wide flag.
+// use actual server data, not a device-wide flag.
 class CourseOnboardingGate extends StatefulWidget {
   const CourseOnboardingGate({super.key});
   @override
@@ -26,7 +29,7 @@ class _CourseOnboardingGateState extends State<CourseOnboardingGate> {
   Future<void> _check() async {
     setState(() => _error = null);
     try {
-      // UX_FRESH_ONBOARDING_CHECK_V3
+      
       FastApiCache.clear();
       final courses = await EnrollmentService.myEnrollments();
       debugPrint('[ONBOARDING] Enrolled courses: ${courses.length}');
@@ -34,7 +37,9 @@ class _CourseOnboardingGateState extends State<CourseOnboardingGate> {
       if (courses.isEmpty) {
         setState(() => _selectCourses = true);
       } else {
-        Navigator.of(context).pushNamedAndRemoveUntil('/dashboard', (_) => false);
+        Navigator.of(
+          context,
+        ).pushNamedAndRemoveUntil('/dashboard', (_) => false);
       }
     } catch (e) {
       if (!mounted) return;
@@ -46,24 +51,42 @@ class _CourseOnboardingGateState extends State<CourseOnboardingGate> {
   Widget build(BuildContext context) {
     if (_selectCourses) return const MyCoursesPage(onboarding: true);
     return Scaffold(
-      body: UniReportPageBody(title: const Text('Academic Setup'), allowBack: false, controls: [], child: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: _error == null ? const UniReportSkeleton(compact: true) : Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(_error!, textAlign: TextAlign.center),
-              const SizedBox(height: 16),
-              FilledButton(onPressed: _check, child: const Text('Retry')),
-              TextButton(onPressed: () async {
-                await AuthService.logout();
-                if (!context.mounted) return;
-                Navigator.of(context).pushNamedAndRemoveUntil('/login', (_) => false);
-              }, child: const Text('Sign out')),
-            ],
+      body: UniReportPageBody(
+        title: const Text('Academic Setup'),
+        allowBack: false,
+        controls: [],
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: _error == null
+                ? const UniReportSkeleton(compact: true)
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(_error!, textAlign: TextAlign.center),
+                      const SizedBox(height: 16),
+                      SessionLoginAction(
+                        error: _error,
+                        fallback: FilledButton(
+                          onPressed: _check,
+                          child: const Text('Retry'),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () async {
+                          await AuthService.logout();
+                          if (!context.mounted) return;
+                          Navigator.of(
+                            context,
+                          ).pushNamedAndRemoveUntil('/login', (_) => false);
+                        },
+                        child: const Text('Sign out'),
+                      ),
+                    ],
+                  ),
           ),
         ),
-      )),
+      ),
     );
   }
 }

@@ -16,3 +16,18 @@ __pycache__/
 **/.dart_tool/
 
 backend/.env
+
+.dart_tool/
+build/
+.unixstudy_patch_backups/
+UniXStudy_Backups/
+Source_Audit_TXT/
+*.jks
+*.keystore
+key.properties
+
+.vscode/
+*.title_backup
+*.backup
+*.bak
+frontend/flutter_*.png

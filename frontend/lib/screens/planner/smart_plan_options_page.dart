@@ -1,12 +1,18 @@
-// UX_REPORT_UI_V2
+
+
+
+import '../../widgets/uni_page_guide.dart';
+
+
 import '../../theme/report_ui.dart';
+import '../../widgets/session_login_action.dart';
+
 import '../../services/enrollment_service.dart';
 import '../../widgets/app_popup.dart';
 import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'smart_plan_tutorial.dart';
 import 'study_insights_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -45,9 +51,11 @@ class SmartPlanOptionsPage extends StatefulWidget {
 }
 
 class _SmartPlanOptionsPageState extends State<SmartPlanOptionsPage> {
+  BuildContext get _spotlightContext => context;
+
   late DateTime _planningWeekStart;
 
-  // UX_WEEKLY_TARGET_V1
+  
 
   double get _targetRecommendedHours {
     double total = 0;
@@ -246,7 +254,7 @@ class _SmartPlanOptionsPageState extends State<SmartPlanOptionsPage> {
     );
   }
 
-  // UX_SELECTED_DAYS_TOGGLE_V2
+  
 
   final Map<String, List<List<int>>> _excludedStudyDays = {};
 
@@ -361,9 +369,11 @@ class _SmartPlanOptionsPageState extends State<SmartPlanOptionsPage> {
     );
   }
 
-  // UX_THREE_STEP_WIZARD
+  
 
   bool _choosingCourses = true;
+  
+  bool _submittingPreview = false;
 
   late final Set<int> _selectedCourseIds = widget.summaries
       .where((row) => row['id'] is int)
@@ -403,41 +413,47 @@ class _SmartPlanOptionsPageState extends State<SmartPlanOptionsPage> {
 
         const SizedBox(height: 20),
 
-        Container(
-          decoration: BoxDecoration(
-            color: colors.primaryContainer,
-            borderRadius: BorderRadius.circular(14),
-          ),
+        UniPageGuide.target(
+          _spotlightContext,
+          UniGuide.smartPlan,
+          'selectAll',
+          Container(
+            decoration: BoxDecoration(
+              color: colors.primaryContainer,
+              borderRadius: BorderRadius.circular(14),
+            ),
 
-          child: CheckboxListTile(
-            title: Text(
-              'Select All Courses',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                color: colors.onPrimaryContainer,
+            child: CheckboxListTile(
+              title: Text(
+                'Select All Courses',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: colors.onPrimaryContainer,
+                ),
               ),
+
+              subtitle: Text(
+                '${_selectedCourseIds.length} '
+                'of ${_allCourseIds.length} selected',
+                style: TextStyle(color: colors.onPrimaryContainer),
+              ),
+
+              value:
+                  _allCourseIds.isNotEmpty &&
+                  _selectedCourseIds.length == _allCourseIds.length,
+
+              onChanged: (value) {
+                setState(() {
+                  _selectedCourseIds.clear();
+
+                  if (value == true) {
+                    _selectedCourseIds.addAll(_allCourseIds);
+                  }
+                });
+              },
             ),
-
-            subtitle: Text(
-              '${_selectedCourseIds.length} '
-              'of ${_allCourseIds.length} selected',
-              style: TextStyle(color: colors.onPrimaryContainer),
-            ),
-
-            value:
-                _allCourseIds.isNotEmpty &&
-                _selectedCourseIds.length == _allCourseIds.length,
-
-            onChanged: (value) {
-              setState(() {
-                _selectedCourseIds.clear();
-
-                if (value == true) {
-                  _selectedCourseIds.addAll(_allCourseIds);
-                }
-              });
-            },
           ),
+          stage: 1,
         ),
 
         const SizedBox(height: 12),
@@ -466,72 +482,82 @@ class _SmartPlanOptionsPageState extends State<SmartPlanOptionsPage> {
                   course['hours']?.toString() ?? '',
                 );
 
-                return Card(
-                  margin: const EdgeInsets.only(bottom: 10),
+                return UniPageGuide.target(
+                  _spotlightContext,
+                  UniGuide.smartPlan,
+                  'courseCard',
+                  Card(
+                    margin: const EdgeInsets.only(bottom: 10),
 
-                  elevation: 0,
+                    elevation: 0,
 
-                  color: colors.surface,
+                    color: colors.surface,
 
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    side: BorderSide(
-                      color: _selectedCourseIds.contains(id)
-                          ? colors.primary.withAlpha(110)
-                          : colors.outlineVariant,
-                    ),
-                  ),
-
-                  child: CheckboxListTile(
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 8,
-                    ),
-
-                    title: Text(
-                      course['name']?.toString() ?? 'Course',
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-
-                    subtitle: Padding(
-                      padding: const EdgeInsets.only(top: 6),
-
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-
-                        children: [
-                          Text(
-                            risk == 'Pending' ? 'Risk pending' : '$risk Risk',
-                            style: TextStyle(
-                              color: riskColor,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-
-                          if (hours != null)
-                            Text(
-                              '${hours.toStringAsFixed(1)} '
-                              'recommended hours/week',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: colors.onSurfaceVariant,
-                              ),
-                            ),
-                        ],
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      side: BorderSide(
+                        color: _selectedCourseIds.contains(id)
+                            ? colors.primary.withAlpha(110)
+                            : colors.outlineVariant,
                       ),
                     ),
 
-                    value: _selectedCourseIds.contains(id),
+                    child: CheckboxListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
 
-                    onChanged: (value) {
-                      setState(() {
-                        if (value == true) {
-                          _selectedCourseIds.add(id);
-                        } else {
-                          _selectedCourseIds.remove(id);
-                        }
-                      });
-                    },
+                      title: Text(
+                        course['name']?.toString() ?? 'Course',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+
+                      subtitle: Padding(
+                        padding: const EdgeInsets.only(top: 6),
+
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+
+                          children: [
+                            Text(
+                              risk == 'Pending' ? 'Risk pending' : '$risk Risk',
+                              style: TextStyle(
+                                color: riskColor,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+
+                            if (hours != null)
+                              Text(
+                                '${hours.toStringAsFixed(1)} '
+                                'recommended hours/week',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+
+                      value: _selectedCourseIds.contains(id),
+
+                      onChanged: (value) {
+                        setState(() {
+                          if (value == true) {
+                            _selectedCourseIds.add(id);
+                          } else {
+                            _selectedCourseIds.remove(id);
+                          }
+                        });
+                      },
+                    ),
+                  ),
+                  stage: 1,
+                  enabled: identical(
+                    course,
+                    widget.summaries.firstWhere((row) => row['id'] is int),
                   ),
                 );
               },
@@ -681,7 +707,7 @@ class _SmartPlanOptionsPageState extends State<SmartPlanOptionsPage> {
     }
   }
 
-  // UX_BUGFIX_V5
+  
   int? _validEndForStart(int index, int start) {
     final old = slots[selectedDay]![index];
     final preferredEnd = start + (old[1] - old[0]);
@@ -703,7 +729,7 @@ class _SmartPlanOptionsPageState extends State<SmartPlanOptionsPage> {
         : _validEndForStart(index, value) != null;
   }
 
-  // SMART_PLAN_AUTO_DRAFT_V1
+  
   bool _draftReady = false;
   bool _restoringDraft = false;
   Future<void> _pendingDraftWrite = Future<void>.value();
@@ -885,124 +911,24 @@ class _SmartPlanOptionsPageState extends State<SmartPlanOptionsPage> {
     }
   }
 
-  // SMART_PLAN_GUIDE_V1
+  
   final GlobalKey _daysGuideKey = GlobalKey();
   final GlobalKey _addGuideKey = GlobalKey();
   final GlobalKey _nextGuideKey = GlobalKey();
   final GlobalKey _durationGuideKey = GlobalKey();
   final GlobalKey _breakGuideKey = GlobalKey();
-  final GlobalKey _capacityGuideKey = GlobalKey();
-
-  bool _guideOpen = false;
-
   Future<void> _maybeShowTutorial({bool force = false}) async {
-    if (_choosingCourses) {
-      if (force && mounted) {
-        await showDialog<void>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: const Text('Select Courses'),
-            content: const Text(
-              'Choose one or more courses, or use '
-              'Select All Courses. Tap Next to '
-              'configure your study availability.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('OK'),
-              ),
-            ],
-          ),
-        );
-      }
-
+    if (!mounted || (!force && !_draftReady)) {
       return;
     }
-
-    if (!mounted || !_draftReady || _guideOpen) return;
-
-    final currentStep = step;
-    final base = await _draftStorageKey();
-
-    if (base == null || !mounted) return;
-
-    final separator = base.lastIndexOf('_');
-    if (separator < 0) return;
-
-    // Account-specific, but shared across calendar weeks.
-    final key = '${base.substring(0, separator)}_tutorial_$currentStep';
-
-    final prefs = await SharedPreferences.getInstance();
-
-    if (!force && (prefs.getBool(key) ?? false)) return;
-    if (!mounted || currentStep != step) return;
-
-    final items = currentStep == 0
-        ? [
-            SmartPlanTutorialStep(
-              target: _daysGuideKey,
-              title: 'Choose Your Study Days',
-              description:
-                  'Tap Monday to Sunday to configure each day. '
-                  'You may study on weekdays or weekends.',
-            ),
-            SmartPlanTutorialStep(
-              target: _addGuideKey,
-              title: 'Add Available Time Slots',
-              description:
-                  'Choose a start and end time. Use Add Time Slot '
-                  'for more availability, or X to remove a slot.',
-            ),
-            SmartPlanTutorialStep(
-              target: _nextGuideKey,
-              title: 'Continue to Preferences',
-              description:
-                  'After configuring all the days you want, '
-                  'tap Next: Study Preferences.',
-            ),
-          ]
-        : [
-            SmartPlanTutorialStep(
-              target: _durationGuideKey,
-              title: 'Choose Study Duration',
-              description:
-                  'Choose a preferred study session length: '
-                  '30, 60, 90 or 120 minutes.',
-            ),
-            SmartPlanTutorialStep(
-              target: _breakGuideKey,
-              title: 'Choose Break Time',
-              description:
-                  'Choose 15 or 30 minutes of rest '
-                  'between study sessions.',
-            ),
-            SmartPlanTutorialStep(
-              target: _capacityGuideKey,
-              title: 'Weekly Study Capacity',
-              description:
-                  'Switch this on to limit your weekly study hours. '
-                  'Leave it off for automatic academic recommendations.',
-            ),
-            SmartPlanTutorialStep(
-              target: _nextGuideKey,
-              title: 'Generate Your Preview',
-              description:
-                  'Review the academic assessment, then tap '
-                  'Generate Preview. You can review the timetable '
-                  'before confirming it.',
-            ),
-          ];
-
-    _guideOpen = true;
-
-    try {
-      await showSmartPlanTutorial(context, items);
-      await prefs.setBool(key, true);
-    } catch (e) {
-      debugPrint('Smart Plan tutorial: $e');
-    } finally {
-      _guideOpen = false;
+    if (force) {
+      await UniPageGuide.show(context, UniGuide.smartPlan, stage: _displayStep);
+    } else {
+      await UniPageGuide.first(
+        context,
+        UniGuide.smartPlan,
+        stage: _displayStep,
+      );
     }
   }
 
@@ -1252,66 +1178,76 @@ class _SmartPlanOptionsPageState extends State<SmartPlanOptionsPage> {
                           ),
                         ),
                       ),
-                      TextButton(
-                        onPressed: _loadOccupiedSlots,
-                        child: const Text('Retry'),
+                      SessionLoginAction(
+                        error: _occupiedError,
+                        fallback: TextButton(
+                          onPressed: _loadOccupiedSlots,
+                          child: const Text('Retry'),
+                        ),
                       ),
                     ],
                   ),
           ),
         const SizedBox(height: 20),
-        Wrap(
-          key: _daysGuideKey,
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            for (int day = 1; day <= 7; day++)
-              ChoiceChip(
-                showCheckmark: false,
+        UniPageGuide.target(
+          _spotlightContext,
+          UniGuide.smartPlan,
+          'days',
+          Wrap(
+            key: _daysGuideKey,
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (int day = 1; day <= 7; day++)
+                ChoiceChip(
+                  showCheckmark: false,
 
-                label: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (!_isPastDay(day) &&
-                        slots[day]!.any(
-                          (slot) =>
-                              slot.length >= 2 &&
-                              slot[0] >= 0 &&
-                              slot[1] > slot[0],
-                        ))
-                      Padding(
-                        padding: const EdgeInsets.only(right: 4),
-                        child: Icon(
-                          Icons.check_circle_outline,
-                          size: 15,
-                          color: Theme.of(context).brightness == Brightness.dark
-                              ? Colors.green.shade300
-                              : Colors.green.shade700,
+                  label: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (!_isPastDay(day) &&
+                          slots[day]!.any(
+                            (slot) =>
+                                slot.length >= 2 &&
+                                slot[0] >= 0 &&
+                                slot[1] > slot[0],
+                          ))
+                        Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: Icon(
+                            Icons.check_circle_outline,
+                            size: 15,
+                            color:
+                                Theme.of(context).brightness == Brightness.dark
+                                ? Colors.green.shade300
+                                : Colors.green.shade700,
+                          ),
                         ),
-                      ),
-                    Text('${days[day - 1]} (${_configuredSlotCount(day)})'),
-                  ],
-                ),
-                selected: selectedDay == day && !_isPastDay(day),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  side: BorderSide(
-                    color: selectedDay == day
-                        ? Theme.of(context).colorScheme.primary
-                        : Theme.of(context).colorScheme.outlineVariant,
+                      Text('${days[day - 1]} (${_configuredSlotCount(day)})'),
+                    ],
                   ),
+                  selected: selectedDay == day && !_isPastDay(day),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    side: BorderSide(
+                      color: selectedDay == day
+                          ? Theme.of(context).colorScheme.primary
+                          : Theme.of(context).colorScheme.outlineVariant,
+                    ),
+                  ),
+                  labelStyle: TextStyle(
+                    color: _isPastDay(day) ? Colors.grey : null,
+                  ),
+                  onSelected: _isPastDay(day)
+                      ? null
+                      : (_) => setState(() {
+                          selectedDay = day;
+                          _availabilityError = null;
+                        }),
                 ),
-                labelStyle: TextStyle(
-                  color: _isPastDay(day) ? Colors.grey : null,
-                ),
-                onSelected: _isPastDay(day)
-                    ? null
-                    : (_) => setState(() {
-                        selectedDay = day;
-                        _availabilityError = null;
-                      }),
-              ),
-          ],
+            ],
+          ),
+          stage: 2,
         ),
         const SizedBox(height: 10),
         Text(
@@ -1400,11 +1336,17 @@ class _SmartPlanOptionsPageState extends State<SmartPlanOptionsPage> {
             ),
           ),
         const SizedBox(height: 8),
-        OutlinedButton.icon(
-          key: _addGuideKey,
-          onPressed: addSlot,
-          icon: const Icon(Icons.add),
-          label: const Text('Add Time Slot'),
+        UniPageGuide.target(
+          _spotlightContext,
+          UniGuide.smartPlan,
+          'slot',
+          OutlinedButton.icon(
+            key: _addGuideKey,
+            onPressed: addSlot,
+            icon: const Icon(Icons.add),
+            label: const Text('Add Time Slot'),
+          ),
+          stage: 2,
         ),
         if (current.isEmpty)
           const Padding(
@@ -1415,12 +1357,18 @@ class _SmartPlanOptionsPageState extends State<SmartPlanOptionsPage> {
     );
   }
 
-  // SMART_PLAN_INSIGHTS_V2
+  
   Widget preferencesStep() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _weeklyTargetCard(),
+        UniPageGuide.target(
+          _spotlightContext,
+          UniGuide.smartPlan,
+          'weekly',
+          _weeklyTargetCard(),
+          stage: 3,
+        ),
 
         const Text(
           'Study Preferences',
@@ -1437,19 +1385,28 @@ class _SmartPlanOptionsPageState extends State<SmartPlanOptionsPage> {
           'Preferred session duration',
           style: TextStyle(fontWeight: FontWeight.w500),
         ),
-        DropdownButton<int>(
-          key: _durationGuideKey,
-          isExpanded: true,
-          value: duration,
-          items: [
-            for (final minutes in [30, 60, 90, 120])
-              DropdownMenuItem(value: minutes, child: Text('$minutes minutes')),
-          ],
-          onChanged: (value) {
-            if (value != null) {
-              setState(() => duration = value);
-            }
-          },
+        UniPageGuide.target(
+          _spotlightContext,
+          UniGuide.smartPlan,
+          'duration',
+          DropdownButton<int>(
+            key: _durationGuideKey,
+            isExpanded: true,
+            value: duration,
+            items: [
+              for (final minutes in [30, 60, 90, 120])
+                DropdownMenuItem(
+                  value: minutes,
+                  child: Text('$minutes minutes'),
+                ),
+            ],
+            onChanged: (value) {
+              if (value != null) {
+                setState(() => duration = value);
+              }
+            },
+          ),
+          stage: 3,
         ),
 
         const SizedBox(height: 18),
@@ -1457,19 +1414,25 @@ class _SmartPlanOptionsPageState extends State<SmartPlanOptionsPage> {
           'Break between study sessions',
           style: TextStyle(fontWeight: FontWeight.w500),
         ),
-        DropdownButton<int>(
-          key: _breakGuideKey,
-          isExpanded: true,
-          value: rest,
-          items: const [
-            DropdownMenuItem(value: 15, child: Text('15 minutes')),
-            DropdownMenuItem(value: 30, child: Text('30 minutes')),
-          ],
-          onChanged: (value) {
-            if (value != null) {
-              setState(() => rest = value);
-            }
-          },
+        UniPageGuide.target(
+          _spotlightContext,
+          UniGuide.smartPlan,
+          'break',
+          DropdownButton<int>(
+            key: _breakGuideKey,
+            isExpanded: true,
+            value: rest,
+            items: const [
+              DropdownMenuItem(value: 15, child: Text('15 minutes')),
+              DropdownMenuItem(value: 30, child: Text('30 minutes')),
+            ],
+            onChanged: (value) {
+              if (value != null) {
+                setState(() => rest = value);
+              }
+            },
+          ),
+          stage: 3,
         ),
 
         const SizedBox(height: 18),
@@ -1485,18 +1448,24 @@ class _SmartPlanOptionsPageState extends State<SmartPlanOptionsPage> {
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
               ),
             ),
-            TextButton.icon(
-              onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        StudyInsightsPage(summaries: widget.summaries),
-                  ),
-                );
-              },
-              icon: const Icon(Icons.auto_awesome, size: 17),
-              label: const Text('View Insights'),
+            UniPageGuide.target(
+              _spotlightContext,
+              UniGuide.smartPlan,
+              'insights',
+              TextButton.icon(
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          StudyInsightsPage(summaries: widget.summaries),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.auto_awesome, size: 17),
+                label: const Text('View Insights'),
+              ),
+              stage: 3,
             ),
           ],
         ),
@@ -1640,6 +1609,10 @@ class _SmartPlanOptionsPageState extends State<SmartPlanOptionsPage> {
   }
 
   void finish() {
+    final route = ModalRoute.of(context);
+    if (_submittingPreview || route == null || !route.isCurrent) {
+      return;
+    }
     final problem = _availabilityProblem();
     if (problem != null) {
       setState(() {
@@ -1673,8 +1646,16 @@ class _SmartPlanOptionsPageState extends State<SmartPlanOptionsPage> {
       return;
     }
 
-    Navigator.pop(
-      context,
+    _submittingPreview = true;
+    final navigator = Navigator.of(context);
+    if (route.willHandlePopInternally) {
+      navigator.pop();
+      if (!route.isCurrent || route.willHandlePopInternally) {
+        _submittingPreview = false;
+        return;
+      }
+    }
+    navigator.pop(
       SmartPlanOptions(
         weekStart: _planningWeekStart,
         freeSlots: result,
@@ -1690,21 +1671,27 @@ class _SmartPlanOptionsPageState extends State<SmartPlanOptionsPage> {
   Widget build(BuildContext context) {
     if (!_draftReady) {
       return Scaffold(
-        body: UniReportPageBody(title: const FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Text(
-            'Generate Study Plan',
-            maxLines: 1,
-            softWrap: false,
-            style: TextStyle(fontSize: 20),
+        body: UniReportPageBody(
+          title: const FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'Generate Study Plan',
+              maxLines: 1,
+              softWrap: false,
+              style: TextStyle(fontSize: 20),
+            ),
           ),
-        ), allowBack: true, controls: [], child: const UniReportSkeleton()),
+          allowBack: true,
+          controls: [],
+          child: const UniReportSkeleton(),
+        ),
       );
     }
 
     return Scaffold(
-      body: UniReportPageBody(title: const FittedBox(
+      body: UniReportPageBody(
+        title: const FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
           child: Text(
@@ -1713,103 +1700,137 @@ class _SmartPlanOptionsPageState extends State<SmartPlanOptionsPage> {
             softWrap: false,
             style: TextStyle(fontSize: 20),
           ),
-        ), allowBack: true, headerActions: [IconButton(tooltip: 'Study plan guide', onPressed: () { unawaited(_maybeShowTutorial(force: true)); }, icon: Icon(Icons.help_outline_rounded, size: 22, color: Theme.of(context).colorScheme.primary))], child: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  Text(
-                    'Step $_displayStep of 3',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: LinearProgressIndicator(
-                      value: _displayStep / 3,
-                      color: blue,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.all(18),
-                children: [
-                  if (_choosingCourses)
-                    courseSelectionStep()
-                  else if (step == 0)
-                    availabilityStep()
-                  else
-                    preferencesStep(),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  TextButton(
-                    onPressed: () {
-                      if (_choosingCourses) {
-                        Navigator.pop(context);
-                        return;
-                      }
-
-                      setState(() {
-                        if (step == 1) {
-                          step = 0;
-                        } else {
-                          _choosingCourses = true;
-                        }
-                      });
-                    },
-
-                    child: Text(_choosingCourses ? 'Cancel' : 'Back'),
-                  ),
-
-                  const Spacer(),
-
-                  FilledButton.icon(
-                    key: _nextGuideKey,
-
-                    onPressed: _choosingCourses
-                        ? (_selectedCourseIds.isEmpty
-                              ? null
-                              : () {
-                                  setState(() {
-                                    _choosingCourses = false;
-                                    step = 0;
-                                  });
-
-                                  _scheduleTutorial();
-                                })
-                        : step == 0
-                        ? _nextWithValidation
-                        : finish,
-
-                    icon: Icon(
-                      !_choosingCourses && step == 1
-                          ? Icons.auto_awesome
-                          : Icons.arrow_forward,
-                    ),
-
-                    label: Text(
-                      _choosingCourses
-                          ? 'Next (${_selectedCourseIds.length})'
-                          : step == 0
-                          ? 'Next'
-                          : 'Generate Preview',
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
         ),
-      )),
+        allowBack: true,
+        headerActions: [
+          IconButton(
+            tooltip: 'Study plan guide',
+            onPressed: () {
+              unawaited(_maybeShowTutorial(force: true));
+            },
+            icon: Icon(
+              Icons.help_outline_rounded,
+              size: 22,
+              color: Theme.of(context).colorScheme.primary,
+            ),
+          ),
+        ],
+        child: SafeArea(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: UniPageGuide.target(
+                  _spotlightContext,
+                  UniGuide.smartPlan,
+                  'progress$_displayStep',
+                  Row(
+                    children: [
+                      Text(
+                        'Step $_displayStep of 3',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: LinearProgressIndicator(
+                          value: _displayStep / 3,
+                          color: blue,
+                        ),
+                      ),
+                    ],
+                  ),
+                  stage: _displayStep,
+                ),
+              ),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.all(18),
+                  children: [
+                    if (_choosingCourses)
+                      courseSelectionStep()
+                    else if (step == 0)
+                      availabilityStep()
+                    else
+                      preferencesStep(),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    TextButton(
+                      onPressed: () {
+                        if (_choosingCourses) {
+                          Navigator.pop(context);
+                          return;
+                        }
+
+                        setState(() {
+                          if (step == 1) {
+                            step = 0;
+                          } else {
+                            _choosingCourses = true;
+                          }
+                        });
+                      },
+
+                      child: Text(_choosingCourses ? 'Cancel' : 'Back'),
+                    ),
+
+                    const Spacer(),
+
+                    UniPageGuide.target(
+                      _spotlightContext,
+                      UniGuide.smartPlan,
+                      'next$_displayStep',
+                      FilledButton.icon(
+                        key: _nextGuideKey,
+
+                        onPressed: _choosingCourses
+                            ? (_selectedCourseIds.isEmpty
+                                  ? null
+                                  : () {
+                                      setState(() {
+                                        _choosingCourses = false;
+                                        step = 0;
+                                      });
+
+                                      _scheduleTutorial();
+                                    })
+                            : step == 0
+                            ? _nextWithValidation
+                            : finish,
+
+                        icon: Icon(
+                          !_choosingCourses && step == 1
+                              ? Icons.auto_awesome
+                              : Icons.arrow_forward,
+                        ),
+
+                        label: Text(
+                          _choosingCourses
+                              ? 'Next (${_selectedCourseIds.length})'
+                              : step == 0
+                              ? 'Next'
+                              : 'Generate Preview',
+                        ),
+                      ),
+                      stage: _displayStep,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
+  }
+
+  @override
+  void dispose() {
+    UniPageGuide.dispose(context);
+    super.dispose();
   }
 }

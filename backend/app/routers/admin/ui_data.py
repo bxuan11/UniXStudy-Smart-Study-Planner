@@ -135,7 +135,7 @@ async def mutate(request, resource, method, record_id=None):
     return await forward(request, path, method, payload)
 
 
-# ADMIN_CONNECTION_V2
+
 
 ENDPOINTS.update({
     "audit": (

@@ -1,5 +1,5 @@
 import 'package:flutter/services.dart';
-// UX_PAGE_ALIGNMENT_V1
+
 import 'package:flutter/material.dart';
 
 // UX_REPORT_UI_V2 — shared presentation only.
@@ -7,7 +7,7 @@ ThemeData uniReportTheme(ThemeData base) {
   final dark = base.brightness == Brightness.dark;
   final c = base.colorScheme;
   return base.copyWith(
-    // UX_PROFILE_STATUS_V3
+    
     appBarTheme: base.appBarTheme.copyWith(
       systemOverlayStyle: SystemUiOverlayStyle(
         statusBarColor: dark ? const Color(0xFF141526) : const Color(0xFFF9F8FD),

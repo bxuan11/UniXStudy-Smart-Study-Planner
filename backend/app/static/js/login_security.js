@@ -388,7 +388,7 @@ document.addEventListener("DOMContentLoaded",()=>{
         }
 
         
-        // LOGIN_HTTP_429_V1
+        
 
         if(
             response.status === 429 &&
@@ -474,7 +474,7 @@ document.addEventListener("DOMContentLoaded",()=>{
 
             fields[key]=input;
 
-            // INITIAL_CURRENT_PASSWORD_V1
+            
 
             if(key==="current" && initialPassword){
 
@@ -653,7 +653,7 @@ document.addEventListener("DOMContentLoaded",()=>{
     let busy=false;
 
 
-    // ACCOUNT_LOCK_UI_V1
+    
 
     let lockedUntil = 0;
     let lockedEmail = "";

@@ -45,3 +45,45 @@ def get_my_profile(
         )
 
     return response.data[0]
+
+
+
+from pydantic import BaseModel, Field
+from datetime import datetime, timezone
+from app.auth import get_verified_token
+from app.database import get_supabase_client
+
+
+class StudentNameUpdate(BaseModel):
+    full_name: str = Field(min_length=1, max_length=100)
+
+
+@router.patch("/me/name")
+def update_my_student_name(
+    data: StudentNameUpdate,
+    token: Annotated[str, Depends(get_verified_token)],
+    client: Annotated[Client, Depends(get_authenticated_supabase)],
+):
+    name = data.full_name.strip()
+    if not name:
+        raise HTTPException(422, "Full name is required")
+    # Use the authenticated user's identity, never a client-supplied student ID.
+    try:
+        user = get_supabase_client().auth.get_user(token).user
+        if user is None:
+            raise HTTPException(401, "Invalid session")
+        result = (
+            client.table("Student")
+            .update({"FullName": name, "ModifiedDate": datetime.now(timezone.utc).isoformat()})
+            .eq("AuthUserID", str(user.id))
+            .execute()
+        )
+    except HTTPException:
+        raise
+    except APIError:
+        raise HTTPException(403, "Unable to update your profile. Check permissions.") from None
+    except Exception:
+        raise HTTPException(503, "Unable to update profile") from None
+    if not result.data:
+        raise HTTPException(403, "Profile update not permitted")
+    return {"FullName": result.data[0]["FullName"]}

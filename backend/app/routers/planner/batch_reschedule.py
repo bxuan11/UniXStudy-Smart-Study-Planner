@@ -159,7 +159,7 @@ def build_preview(client, student_id, preferences):
 
         exam_date = date.fromisoformat(str(exam_raw)[:10])
 
-        # REMAINING_RECOVERY_V1
+        
         planned_seconds = (
             to_minutes(session["EndTime"])
             - to_minutes(session["StartTime"])

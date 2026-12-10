@@ -14,7 +14,8 @@ class FocusProgress {
 }
 
 class FocusProgressStore {
-  // FOCUS_PROGRESS_REMOTE_V1
+  
+  
   static Future<FocusProgress> loadRemote(int sessionId) async {
     final local = await load(sessionId);
 
@@ -32,8 +33,21 @@ class FocusProgressStore {
           ? remoteSeconds
           : local.studiedSeconds;
 
-      final started = local.started || data['FocusStarted'] == true;
-
+      final started =
+          local.started || data['FocusStarted'] == true || seconds > 0;
+      if (data['Status'] != 'Completed' &&
+          (local.studiedSeconds > remoteSeconds ||
+              (local.started && data['FocusStarted'] != true))) {
+        try {
+          await syncRemote(
+            sessionId: sessionId,
+            studiedSeconds: seconds,
+            started: started,
+          );
+        } catch (e) {
+          debugPrint('Deferred focus sync: $e');
+        }
+      }
       return FocusProgress(started: started, studiedSeconds: seconds);
     } catch (e) {
       debugPrint('[FOCUS GET ERROR] $e');
@@ -58,6 +72,12 @@ class FocusProgressStore {
       );
 
       debugPrint('[FOCUS SYNC RESPONSE] $result');
+      if (result is! Map ||
+          (int.tryParse('${result['StudiedSeconds']}') ?? -1) <
+              studiedSeconds ||
+          (started && result['FocusStarted'] != true)) {
+        throw StateError('Server did not confirm focus progress');
+      }
     } catch (e) {
       debugPrint('[FOCUS SYNC ERROR] $e');
       rethrow;

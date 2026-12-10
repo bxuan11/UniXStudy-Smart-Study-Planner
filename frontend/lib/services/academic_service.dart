@@ -1,3 +1,4 @@
+
 import 'enrollment_service.dart';
 
 class AcademicService {
@@ -105,6 +106,8 @@ class AcademicService {
     required int credits,
     required int year,
     required int semester,
+    String? courseType,
+    String? studyType,
   }) async {
     await _request(
       'POST',
@@ -115,6 +118,8 @@ class AcademicService {
         'credit_hours': credits,
         'year_of_study': year,
         'semester': semester,
+        'course_type': ?courseType,
+        'study_type': ?studyType,
       },
     );
   }
@@ -126,6 +131,8 @@ class AcademicService {
     required int credits,
     required int year,
     required int semester,
+    String? courseType,
+    String? studyType,
   }) async {
     await _request(
       'PUT',
@@ -136,6 +143,8 @@ class AcademicService {
         'credit_hours': credits,
         'year_of_study': year,
         'semester': semester,
+        'course_type': ?courseType,
+        'study_type': ?studyType,
       },
     );
   }

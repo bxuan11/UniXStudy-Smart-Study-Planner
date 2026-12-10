@@ -1,4 +1,6 @@
 
+
+
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -63,9 +65,11 @@ class AcademicProfileRequest(BaseModel):
 class CustomCourseRequest(BaseModel):
     course_code: str = Field(min_length=1, max_length=50)
     course_name: str = Field(min_length=1, max_length=200)
-    credit_hours: int = Field(ge=0, le=30)
+    credit_hours: int = Field(ge=1, le=30)
     year_of_study: int = Field(ge=1, le=8)
     semester: int = Field(ge=1, le=4)
+    course_type: str | None = Field(default=None, pattern=r"^(Core|Elective)$")
+    study_type: str | None = Field(default=None, pattern=r"^(Normal|Resit|Repeat)$")
 
     @model_validator(mode="after")
     def validate_course(self):
@@ -114,16 +118,35 @@ def get_student_id(client: Client) -> int:
 # GET /academic/universities
 # ============================================================
 
+
+# Read every visible catalogue row, even with a lower PostgREST row limit.
+def _read_catalogue_pages(client, table, columns, id_column, name_column, university_id=None):
+    rows = []
+    offset = 0
+    total = None
+    while True:
+        query = client.table(table).select(columns, count="exact")
+        if university_id is not None:
+            query = query.eq("UniversityID", university_id)
+        response = (
+            query.order(id_column)
+            .range(offset, offset + 499)
+            .execute()
+        )
+        page = response.data or []
+        if total is None:
+            total = response.count
+        rows.extend(page)
+        if not page or (total is not None and len(rows) >= total):
+            break
+        offset += len(page)
+    return sorted(rows, key=lambda row: (str(row[name_column]).casefold(), row[id_column]))
+
+
 @router.get("/universities")
 def get_universities(client: AuthClient):
     try:
-        response = (
-            client.table("University")
-            .select("UniversityID,UniversityName")
-            .order("UniversityName")
-            .execute()
-        )
-        return response.data
+        return _read_catalogue_pages(client, "University", "UniversityID,UniversityName", "UniversityID", "UniversityName")
 
     except APIError:
         raise HTTPException(
@@ -143,17 +166,7 @@ def get_programmes(
     client: AuthClient
 ):
     try:
-        response = (
-            client.table("Programme")
-            .select(
-                "ProgrammeID,UniversityID,"
-                "Qualification,ProgrammeName"
-            )
-            .eq("UniversityID", university_id)
-            .order("ProgrammeName")
-            .execute()
-        )
-        return response.data
+        return _read_catalogue_pages(client, "Programme", "ProgrammeID,UniversityID,Qualification,ProgrammeName", "ProgrammeID", "ProgrammeName", university_id)
 
     except APIError:
         raise HTTPException(
@@ -292,7 +305,20 @@ def get_my_academic_profile(client: AuthClient):
             .execute()
         )
 
-        return result.data[0] if result.data else None
+        if not result.data:
+            return None
+        profile = dict(result.data[0])
+        if profile.get("ProgrammeID"):
+            programme = (client.table("Programme").select("ProgrammeName,UniversityID")
+                         .eq("ProgrammeID", profile["ProgrammeID"]).limit(1).execute().data or [])
+            if programme:
+                profile["ProgrammeName"] = programme[0]["ProgrammeName"]
+                university = (client.table("University").select("UniversityName")
+                              .eq("UniversityID", programme[0]["UniversityID"])
+                              .limit(1).execute().data or [])
+                if university:
+                    profile["UniversityName"] = university[0]["UniversityName"]
+        return profile
 
     except APIError:
         raise HTTPException(
@@ -458,6 +484,11 @@ def add_my_custom_course(
         "YearOfStudy": data.year_of_study,
         "Semester": data.semester,
     }
+    if data.course_type is not None:
+        payload["CourseType"] = data.course_type
+    if data.study_type is not None:
+        payload["StudyType"] = data.study_type
+
 
     try:
         result = (
@@ -501,6 +532,11 @@ def update_my_custom_course(
         "YearOfStudy": data.year_of_study,
         "Semester": data.semester,
     }
+    if data.course_type is not None:
+        payload["CourseType"] = data.course_type
+    if data.study_type is not None:
+        payload["StudyType"] = data.study_type
+
 
     try:
         result = (

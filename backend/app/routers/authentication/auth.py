@@ -36,7 +36,7 @@ def login(data: LoginRequest):
             detail="Login session unavailable",
         )
 
-    # STUDENT_LOGIN_STATUS_CHECK_V1
+    
     check_student_account_status(
         response.session.access_token,
         response.user.id
@@ -134,7 +134,7 @@ def register(data: RegisterRequest):
             detail="Unable to create account",
         )
 
-    # UX_REGISTRATION_ONBOARDING_V2
+    
     if response.session is not None:
         return {
             "message": "Registration successful."

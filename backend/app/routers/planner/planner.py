@@ -1,4 +1,5 @@
 
+
 from datetime import datetime, date, timedelta, timezone
 from typing import Annotated, Any
 
@@ -221,7 +222,7 @@ def planner_courses(client: AuthClient):
         enrollments = (
             client.table("StudentCourse")
             .select(
-                "StudentCourseID,CourseID,Semester,"
+                "StudentCourseID,CourseID,CreditHoursOverride,Semester,"
                 "ExamDate,ReminderSet"
             )
             .eq("StudentID", student_id)
@@ -254,7 +255,7 @@ def planner_courses(client: AuthClient):
         return [
             {
                 **row,
-                "Course": course_map.get(int(row["CourseID"])),
+                "Course": (None if course_map.get(int(row["CourseID"])) is None else {**course_map[int(row["CourseID"])], **({"CreditHours": row["CreditHoursOverride"]} if row.get("CreditHoursOverride") is not None else {})}),
             }
             for row in enrollments
         ]
@@ -693,7 +694,7 @@ def get_study_recommendations(
     # 4. Find timetables owned by the authenticated student
     # ========================================================
 
-    # UX_RECOVERY_ACCOUNTING_V1
+    
     # Reuse the existing student-owned, paginated recovery reader so links
     # across historical and future weeks are not lost. No database writes.
     try:
@@ -767,7 +768,7 @@ def goal_study_recommendations(
 
 
 
-# UX_TEMPLATE_RISK_ALERT_V1
+
 @router.post('/risk-alert/sync')
 def sync_risk_alert_endpoint(client: AuthClient):
     from app.services.academic_risk_alerts import sync_for_student

@@ -17,14 +17,14 @@ class VerifyResetOtpPage extends StatefulWidget {
 class _VerifyResetOtpPageState extends State<VerifyResetOtpPage>
     with SingleTickerProviderStateMixin {
   final _otpController = TextEditingController();
-  // UNIXSTUDY_SIX_BOX_OTP_V1
+  
   final _otpFocus = FocusNode();
   late final AnimationController _caretAnimation;
 
   bool _isLoading = false;
   bool _isResending = false;
 
-  // UNIXSTUDY_OTP_INLINE_ERROR_V1
+  
   bool _otpInvalid = false;
 
   @override
@@ -99,7 +99,7 @@ class _VerifyResetOtpPageState extends State<VerifyResetOtpPage>
     }
   }
 
-  // UNIXSTUDY_RESEND_POPUP_V1
+  
   Future<void> _showOtpResendPopup({
     required bool success,
     String? error,
@@ -632,7 +632,7 @@ class _VerifyResetOtpPageState extends State<VerifyResetOtpPage>
                           ),
 
                           const SizedBox(height: 15),
-                          // UNIXSTUDY_OTP_ERROR_TEXT_AND_SPACING_V1
+                          
                           Text(
                             _otpInvalid
                                 ? 'Invalid or expired code. Please try again.'

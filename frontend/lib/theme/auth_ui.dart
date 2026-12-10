@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-// AUTH_REDESIGN_V1
+
 const authNavy = Color(0xFF101B3D);
 
 ThemeData authTheme(BuildContext context) {
@@ -55,9 +55,9 @@ BoxDecoration authBackground(BuildContext context) {
   );
 }
 
-// AUTH_TABS_DARK_CONTRAST_V2
 
-// AUTH_SLIDING_TOGGLE_V1
+
+
 class AuthTabs extends StatefulWidget {
   final bool loginSelected;
 
@@ -237,7 +237,7 @@ class AuthBrand extends StatelessWidget {
   Widget build(BuildContext context) {
     return Center(
       child: Image.asset(
-        // UNIXSTUDY_DUAL_LOGO_V1
+        
         Theme.of(context).brightness == Brightness.dark
             ? 'assets/images/unixstudy_logo.png'
             : 'assets/images/unixstudy_logo_light.png',
@@ -260,7 +260,7 @@ class AuthBrand extends StatelessWidget {
   }
 }
 
-// UNIXSTUDY_PASSWORD_GOOD_V1
+
 // The registration validator and strength bar use the same rule.
 int unixstudyPasswordLevel(String password) {
   if (password.isEmpty) return 0;

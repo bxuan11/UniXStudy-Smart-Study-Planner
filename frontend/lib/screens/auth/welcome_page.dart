@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-// UNIXSTUDY_WELCOME_V1
+
 class WelcomePage extends StatelessWidget {
   final VoidCallback onGetStarted;
 

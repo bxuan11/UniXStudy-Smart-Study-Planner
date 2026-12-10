@@ -143,7 +143,7 @@ def update_session_status(
         if current_status == "Completed" and data.status != "Completed":
             raise HTTPException(409, "Completed session is locked")
 
-        # FOCUS_COMPLETION_V2
+        
         # Completion depends on recorded study duration.
         # Existing focus timing behaviour remains unchanged.
 
@@ -186,11 +186,12 @@ def update_session_status(
                     "Complete the replacement session instead."
                 )
 
-        from app.services.study_recovery import now_my, MY
+        
+        from app.services.study_recovery import now_my, MY, focus_entry_deadline
         ending = datetime.combine(date.fromisoformat(str(session["ScheduledDate"])[:10]), time.fromisoformat(str(session["EndTime"])), tzinfo=MY)
-        never_started = (data.status == "Missed" and current_status in ("Planned", "Rescheduled") and ending <= now_my()
+        never_started = (data.status == "Missed" and current_status in ("Planned", "Rescheduled") and focus_entry_deadline(ending) <= now_my()
                          and session.get("StudiedSeconds") is None and session.get("FocusStarted") is False)
-        if data.status == "Missed" and current_status in ("Planned", "Rescheduled") and ending > now_my():
+        if data.status == "Missed" and current_status in ("Planned", "Rescheduled") and focus_entry_deadline(ending) > now_my():
             raise HTTPException(409, "Study session has not ended yet")
         payload = {"Status": data.status, "ModifiedDate": datetime.now().isoformat()}
         if never_started:
@@ -214,7 +215,8 @@ def update_session_status(
         # A failed risk refresh must not undo a saved focus result.
         from app.services.risk_sync import sync_risk_safely
         risk_update = {}
-        if data.status == "Completed" and current_status != "Completed":
+        
+        if data.status in ("Completed", "Missed") and current_status != data.status:
             try:
                 risk_update = sync_risk_safely(client)
             except Exception:
@@ -236,7 +238,7 @@ def update_session_status(
 
 
 
-# REMAINING_RECOVERY_V1
+
 
 def remaining_recovery_minutes(session):
     planned = session_minutes(session) * 60
@@ -294,7 +296,7 @@ def manual_reschedule_missed(
     )
 
 
-# FOCUS_PROGRESS_PERSISTENCE_V1
+
 
 class FocusProgressRequest(BaseModel):
     studied_seconds: int = Field(ge=0)
@@ -397,7 +399,7 @@ def save_focus_progress(
     return result.data[0]
 
 
-# STUDY_HISTORY_V1
+
 
 @router.get("/history")
 def study_history(

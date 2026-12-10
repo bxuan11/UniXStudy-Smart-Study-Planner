@@ -2,13 +2,18 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'auth_service.dart';
 
-// AUTH_CATALOG_PREFETCH_V1
+
 // Keeps catalogue requests shared between Login and Register.
 class AuthCatalogCache {
   static final Map<String, Future<List<Map<String, dynamic>>>> _pending = {};
 
   static Future<List<Map<String, dynamic>>> fetch(String path) {
-    return _pending.putIfAbsent(path, () => _fetchFromServer(path));
+    // share only in-flight requests.
+    return _pending.putIfAbsent(path, () {
+      return _fetchFromServer(path).whenComplete(() {
+        _pending.remove(path);
+      });
+    });
   }
 
   static Future<List<Map<String, dynamic>>> _fetchFromServer(

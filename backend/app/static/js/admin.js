@@ -575,7 +575,7 @@ async function loadPage() {
 document.addEventListener("DOMContentLoaded", loadPage);
 
 
-// ADMIN_LIVE_CONNECTION_V1
+
 
 async function portalRequest(path, method = "GET", body = null) {
 

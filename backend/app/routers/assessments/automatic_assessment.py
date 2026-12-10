@@ -1,4 +1,5 @@
 
+
 import logging
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
@@ -88,6 +89,12 @@ def actual_study_minutes(session, planned_minutes):
     return min(planned_minutes, max(0.0, seconds) / 60)
 
 
+from app.services.adaptive_study_risk import (
+    load_history as load_adaptive_history,
+    summarise_history as summarise_adaptive_history,
+    apply_adjustment as apply_adaptive_adjustment,
+)
+
 def calculate_assessments(client: Client, student_id: int):
     today = datetime.now(timezone(timedelta(hours=8))).date()
     week_start = today - timedelta(days=today.weekday())
@@ -95,7 +102,7 @@ def calculate_assessments(client: Client, student_id: int):
 
     enrollments = (
         client.table("StudentCourse")
-        .select("StudentCourseID,CourseID,Semester,ExamDate")
+        .select("StudentCourseID,CourseID,CreditHoursOverride,Semester,ExamDate")
         .eq("StudentID", student_id)
         .order("StudentCourseID")
         .execute()
@@ -107,6 +114,10 @@ def calculate_assessments(client: Client, student_id: int):
     enrollment_ids = [
         int(row["StudentCourseID"]) for row in enrollments
     ]
+
+    adaptive_history = summarise_adaptive_history(
+        load_adaptive_history(client, student_id, enrollment_ids), today
+    )
     course_ids = sorted({
         int(row["CourseID"]) for row in enrollments
     })
@@ -167,7 +178,7 @@ def calculate_assessments(client: Client, student_id: int):
             .execute()
         ).data or []
 
-        # ACTUAL_STUDY_TIME_V1
+        
         for session in sessions:
             planned_minutes = minutes_between(
                 session["StartTime"], session["EndTime"]
@@ -231,7 +242,9 @@ def calculate_assessments(client: Client, student_id: int):
             else None
         )
 
-        credit_raw = course.get("CreditHours")
+        credit_raw = enrollment.get("CreditHoursOverride")
+        if credit_raw is None:
+            credit_raw = course.get("CreditHours")
         credit_hours = None
 
         try:
@@ -278,10 +291,6 @@ def calculate_assessments(client: Client, student_id: int):
         if credit_hours is None or not math.isfinite(credit_hours) or credit_hours <= 0:
             missing.append("Valid CreditHours")
 
-        # Quiz and Midterm are optional assessment types.
-
-        # Study hours can be calculated without both
-        # Quiz and Midterm, provided other inputs exist.
         can_recommend = (
             days_to_exam is not None
             and days_to_exam > 0
@@ -332,6 +341,8 @@ def calculate_assessments(client: Client, student_id: int):
                 risk["RiskLevel"] = final_level
                 risk["DecisionRule"] = decision_rule
                 risk["PassMarkAssumption"] = 50.0
+                
+                apply_adaptive_adjustment(risk, adaptive_history.get(student_course_id, {}))
                 priority = calculate_priority(
                     risk_level=risk["RiskLevel"],
                     days_to_exam=days_to_exam,
@@ -344,7 +355,7 @@ def calculate_assessments(client: Client, student_id: int):
                     "PriorityScore": priority,
                     "AssessmentStatus": "Ready",
                     "RiskBreakdown": risk,
-                    # UX_SINGLE_ASSESSMENT_V1
+                    
                     "ValidAssessmentCount": len(all_values),
                     "EstimatedRiskInputs": [
                         label

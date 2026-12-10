@@ -1,4 +1,5 @@
 
+
 import logging
 from datetime import date
 from typing import Annotated
@@ -38,7 +39,7 @@ def get_my_exams(client: AuthClient):
         enrollment_result = (
             client.table("StudentCourse")
             .select(
-                "StudentCourseID,CourseID,Semester,"
+                "StudentCourseID,CourseID,CreditHoursOverride,Semester,"
                 "EnrollmentType,CourseType,StudyType,ExamDate,ReminderSet"
             )
             .eq("StudentID", student_id)
@@ -73,9 +74,7 @@ def get_my_exams(client: AuthClient):
         return [
             {
                 **row,
-                "Course": course_map.get(
-                    row["CourseID"]
-                ),
+                "Course": (None if course_map.get(row["CourseID"]) is None else {**course_map[row["CourseID"]], **({"CreditHours": row["CreditHoursOverride"]} if row.get("CreditHoursOverride") is not None else {})}),
             }
             for row in enrollments
         ]
@@ -166,3 +165,43 @@ def update_my_exam(
         **saved,
         **sync_risk_safely(client),
     }
+
+# read-only, authenticated, template-backed plan.
+
+from app.services.notification_templates import render, templates as read_templates, select_template, valid_name, try_render
+
+
+def _exam_day_render(template, course_name, exam_date):
+    return render({'TriggerRule': 'ExamCountdown', 'TemplateName': 'Exam Countdown', 'TemplateID': 0, **template}, course_name, exam_date=exam_date.isoformat(), date=exam_date.isoformat(), daysleft=0, daysremaining=0, daystoexam=0, days=0, countdown=0, remainingdays=0, count=1)['Body']
+
+
+@router.get('/day-notification-plan')
+def get_exam_day_notification_plan(client: AuthClient):
+    from app.services.academic_risk_alerts import privileged_client
+    # Read enrolments with the STUDENT client, preserving ownership and RLS.
+    exams = get_my_exams(client)
+    db = privileged_client()
+    if db is None:
+        raise HTTPException(status_code=503, detail='Exam template service unavailable')
+    try:
+        template = select_template(read_templates(db), 'ExamCountdown')
+        if not template:
+            return {'Enabled': False, 'Items': []}
+        items = []
+        for row in exams:
+            if row.get('ReminderSet') is not True or not row.get('ExamDate'):
+                continue
+            exam_date = date.fromisoformat(str(row['ExamDate'])[:10])
+            # retain enabled past exam references.
+            course = row.get('Course') or {}
+            name = valid_name(course.get('CourseName'), course.get('CourseCode'))
+            item = try_render(template, name, exam_date=exam_date.isoformat(), date=exam_date.isoformat(), daysleft=0, daysremaining=0, daystoexam=0, days=0, countdown=0, remainingdays=0, count=1)
+            if item is not None:
+                items.append({'StudentCourseID': row['StudentCourseID'], 'ExamDate': exam_date.isoformat(), **item})
+        return {'Enabled': True, 'Items': items}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    except Exception:
+        logger.exception('Exam notification plan unavailable')
+        raise HTTPException(status_code=503, detail='Exam notification plan unavailable') from None
+

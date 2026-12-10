@@ -22,21 +22,27 @@ def privileged_client():
         persist_session=False, auto_refresh_token=False))
 
 
+
+from app.services.notification_templates import templates, select_template, render
+
+
 def active_template(db):
-    rows = db.table('NotificationTemplate').select(
-        'TemplateID,TemplateName,MessageBody,TriggerRule,IsActive'
-    ).eq('IsActive', True).order('TemplateID').execute().data or []
-    matches = [x for x in rows if re.sub(r'[^a-z0-9]', '', str(x.get('TriggerRule','')).lower()) in RULES]
-    if len(matches) > 1:
-        raise ValueError('Only one active HIGH_ACADEMIC_RISK template is allowed.')
-    return matches[0] if matches else None
+    return select_template(templates(db), 'RiskAlert')
 
 
 def high_rows(assessments):
-    return sorted([{'StudentCourseID': x['StudentCourseID'],
-                    'CourseName': str(x.get('CourseName') or 'Course '+str(x['StudentCourseID']))}
-                   for x in assessments if x.get('AssessmentStatus') == 'Ready' and x.get('RiskLevel') == 'High'],
-                  key=lambda x: int(x['StudentCourseID']))
+    rows = []
+    for row in assessments:
+        if row.get('AssessmentStatus') != 'Ready' or row.get('RiskLevel') != 'High':
+            continue
+        name = str(row.get('CourseName') or '').strip()
+        code = str(row.get('CourseCode') or '').strip()
+        if (not name or name.casefold() in {'none', 'null', 'unknown course', 'course unavailable', 'your course', 'study session'}
+                or re.fullmatch(r'(?:course\s+)?\d+', name, re.I)
+                or (code and name.casefold() == code.casefold())):
+            continue
+        rows.append({'StudentCourseID': row['StudentCourseID'], 'CourseName': name})
+    return sorted(rows, key=lambda row: int(row['StudentCourseID']))
 
 
 def render_message(template, courses):
@@ -74,7 +80,8 @@ def sync_alert(db, student_id, assessments, now=None):
         day = now.astimezone(MY).replace(hour=0, minute=0, second=0, microsecond=0)
         start = day.astimezone(timezone.utc).isoformat()
         end = (day+timedelta(days=1)).astimezone(timezone.utc).isoformat()
-        message = render_message(template, courses)
+        rendered = render(template, ', '.join(row['CourseName'] for row in courses), risk_level='High', count=len(courses))
+        message = rendered['Body']
         existing = db.table('Notification').select(
             'NotificationID,TemplateID,Message,ScheduledTime,ReadStatus,SentStatus'
         ).eq('StudentID',student_id).eq('Type','RiskAlert').eq(
@@ -97,7 +104,7 @@ def sync_alert(db, student_id, assessments, now=None):
                 raise RuntimeError('Risk inbox insert returned no row.')
             row=rows[0]
         result['Notification'] = row
-        result['Title'] = template['TemplateName']
+        result['Title'] = rendered['Title']
         return result
 
 

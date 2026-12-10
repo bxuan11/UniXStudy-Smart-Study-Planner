@@ -1,5 +1,8 @@
-// UX_GPA_INLINE_GUIDE_V1
-// UX_REPORT_UI_V2
+
+
+import '../../widgets/uni_page_guide.dart';
+
+
 import '../../theme/report_ui.dart';
 import '../planner/study_progress_page.dart';
 import '../../widgets/app_popup.dart';
@@ -7,7 +10,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../../services/enrollment_service.dart';
 import '../../services/student_local_storage.dart';
 import '../../services/auth_service.dart';
@@ -44,11 +46,11 @@ class _GradeCourse {
 }
 
 class _GpaWhatIfPageState extends State<GpaWhatIfPage> {
-  static const primary = Color(0xFF3157C7);
+  BuildContext get _spotlightContext => context;
+
   static const background = Color(0xFFF5F7FB);
   static const dark = Color(0xFF17233D);
 
-  static const _guideKey = 'gpa_what_if_guide_seen_v1';
   static const _saveKey = 'gpa_what_if_simulation_v1';
 
   static const Map<String, double> gradePoints = {
@@ -77,7 +79,7 @@ class _GpaWhatIfPageState extends State<GpaWhatIfPage> {
   final targetCgpaController = TextEditingController();
 
   bool _loading = true;
-  // UX_ACADEMIC_CLOUD_V1
+  
   bool _cloudSimulationReady = false;
   String? _cloudSimulationOwner;
   bool _saveFailed = false;
@@ -103,6 +105,8 @@ class _GpaWhatIfPageState extends State<GpaWhatIfPage> {
 
       setState(() {
         myEnrolledCourses = enrollments;
+        enrollmentLoadError = null;
+        _syncLinkedSimulationCourses();
         selectedEnrollmentId = enrollments.isNotEmpty
             ? int.tryParse(enrollments.first['StudentCourseID'].toString())
             : null;
@@ -271,7 +275,7 @@ class _GpaWhatIfPageState extends State<GpaWhatIfPage> {
   // This is separate from calculator-only simulations.
   // =========================================================
 
-  // UX_GOAL_PROCESS_V1
+  
   Map<String, dynamic>? _appliedGoal;
   bool _goalBusy = false;
   bool _goalStatusUnavailable = false;
@@ -352,7 +356,14 @@ class _GpaWhatIfPageState extends State<GpaWhatIfPage> {
         'The server could not confirm that the goal is achievable.',
       );
     }
-    final analysis = Map<String, dynamic>.from(rawAnalysis);
+    final analysis = _validatedGoalPreview(
+      goal,
+      Map<String, dynamic>.from(rawAnalysis),
+      review: review,
+    );
+    final firstGoalSemester =
+        _sameGoalNumber(goal['previous_credits'], 0) &&
+        _sameGoalNumber(goal['previous_cgpa'], 0);
     final adjustments = <String, Map>{};
     if (analysis['CourseAdjustments'] is List) {
       for (final a
@@ -366,11 +377,10 @@ class _GpaWhatIfPageState extends State<GpaWhatIfPage> {
     final selected = after
         .where((r) => adjustments.containsKey(r['StudentCourseID'].toString()))
         .toList();
-    if (selected.isEmpty || !selected.any((r) => r['Status'] == 'Ready')) {
-      throw StateError(
-        'Complete academic information for at least one selected course before applying a goal.',
-      );
+    if (selected.isEmpty) {
+      throw StateError('No selected courses were returned for this goal.');
     }
+    final pendingStudyData = selected.any((r) => r['Status'] != 'Ready');
     if (owner != await StudentLocalStorage.scopedKey('goal_preview_owner')) {
       throw StateError(
         'The signed-in account changed. Open the calculator again.',
@@ -383,7 +393,7 @@ class _GpaWhatIfPageState extends State<GpaWhatIfPage> {
     );
     final required = double.tryParse(analysis['RequiredGPA'].toString());
     if (!mounted) return false;
-    // UX_GOAL_SHEET_V1
+    
     final confirmed = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -392,38 +402,83 @@ class _GpaWhatIfPageState extends State<GpaWhatIfPage> {
       builder: (pageContext) {
         final theme = Theme.of(pageContext);
         final colors = theme.colorScheme;
+        
         String number(dynamic value) =>
             double.tryParse(value.toString())?.toStringAsFixed(2) ?? '--';
-        Widget metric(String label, String value) => Column(
+        final isDark = theme.brightness == Brightness.dark;
+        final blue = colors.primary;
+        final green = isDark
+            ? const Color(0xFF91DDB0)
+            : const Color(0xFF187743);
+        final amber = isDark
+            ? const Color(0xFFFFCA80)
+            : const Color(0xFF96580D);
+        final red = isDark ? const Color(0xFFFFA6AA) : const Color(0xFFB83232);
+
+        Color riskColour(String risk) {
+          switch (risk.trim().toLowerCase()) {
+            case 'high':
+              return red;
+            case 'medium':
+              return amber;
+            case 'low':
+              return green;
+            default:
+              return colors.onSurfaceVariant;
+          }
+        }
+
+        Widget metric(
+          String label,
+          String value, {
+          required Color accent,
+          bool hero = false,
+        }) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
             Text(
               label,
               style: theme.textTheme.bodySmall?.copyWith(
-                color: colors.onSurfaceVariant,
+                color: hero ? const Color(0xFFE1E9FF) : colors.onSurfaceVariant,
               ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 3),
             Text(
               value,
               style: theme.textTheme.titleLarge?.copyWith(
+                color: accent,
                 fontWeight: FontWeight.w700,
+                height: 1.15,
               ),
             ),
           ],
         );
+
         Widget panel(Widget child) => Container(
           width: double.infinity,
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(12),
           margin: const EdgeInsets.only(bottom: 10),
           decoration: BoxDecoration(
             color: colors.surface,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: colors.outlineVariant),
+            border: Border.all(
+              color: colors.outlineVariant.withValues(alpha: 0.65),
+            ),
           ),
           child: child,
         );
-        // UX_GOAL_NO_CHANGE_UI_V2
+
+        Widget timeTile(String label, String value, Color accent) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: 0.09),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: metric(label, value, accent: accent),
+        );
+
+        
         double? currentHours(Map<String, dynamic> row) => _goalHours(
           previous[row['StudentCourseID'].toString()]?['SuggestedStudyHours'],
         );
@@ -447,19 +502,19 @@ class _GpaWhatIfPageState extends State<GpaWhatIfPage> {
                   sameHours(row),
             );
         return FractionallySizedBox(
-          heightFactor: 0.88,
+          heightFactor: 0.86,
           child: SafeArea(
             top: false,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 8, 8),
+                  padding: const EdgeInsets.fromLTRB(18, 0, 6, 6),
                   child: Row(
                     children: [
                       Expanded(
                         child: Text(
-                          review ? 'Applied Study Goal' : 'Review Study Goal',
+                          review ? 'Saved Study Goal' : 'Review New Study Goal',
                           style: theme.textTheme.titleLarge?.copyWith(
                             fontWeight: FontWeight.w700,
                           ),
@@ -475,187 +530,427 @@ class _GpaWhatIfPageState extends State<GpaWhatIfPage> {
                 ),
                 Expanded(
                   child: ListView(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                     children: [
-                      panel(
-                        Column(
+                      Container(
+                        padding: const EdgeInsets.all(15),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF284DB7),
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            const Row(
+                              children: [
+                                Icon(
+                                  Icons.track_changes_rounded,
+                                  color: Color(0xFFE1E9FF),
+                                  size: 19,
+                                ),
+                                SizedBox(width: 7),
+                                Expanded(
+                                  child: Text(
+                                    'YOUR STUDY GOAL',
+                                    style: TextStyle(
+                                      color: Color(0xFFE1E9FF),
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 11,
+                                      letterSpacing: 0.7,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
                             Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Expanded(
                                   child: metric(
                                     'Target CGPA',
                                     number(analysis['TargetCGPA']),
+                                    accent: Colors.white,
+                                    hero: true,
                                   ),
                                 ),
+                                const SizedBox(width: 12),
                                 Expanded(
                                   child: metric(
-                                    'Projected CGPA',
+                                    firstGoalSemester
+                                        ? 'Estimated GPA'
+                                        : 'Estimated CGPA',
                                     number(analysis['ProjectedCGPA']),
+                                    accent: Colors.white,
+                                    hero: true,
                                   ),
                                 ),
                               ],
                             ),
-                            const Divider(height: 24),
-                            Text(
-                              'Required semester GPA: ${required == null ? 'Not available' : required.clamp(0.0, 4.0).toStringAsFixed(2)}',
-                            ),
-                          ],
-                        ),
-                      ),
-                      Text(
-                        'Weekly Study Targets',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      for (final row in selected)
-                        panel(
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
+                            const SizedBox(height: 10),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0x22FFFFFF),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Row(
                                 children: [
-                                  Expanded(
-                                    child: Text(
-                                      row['CourseName']?.toString() ?? 'Course',
-                                      style: theme.textTheme.titleSmall
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                    ),
+                                  const Icon(
+                                    Icons.school_outlined,
+                                    color: Color(0xFFE1E9FF),
+                                    size: 18,
                                   ),
                                   const SizedBox(width: 8),
+                                  const Expanded(
+                                    child: Text(
+                                      'GPA you need',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                  ),
                                   Text(
-                                    '${row['RiskLevel'] ?? 'Unassessed'} Risk',
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      color: colors.onSurfaceVariant,
+                                    required == null
+                                        ? 'Not available'
+                                        : required
+                                              .clamp(0.0, 4.0)
+                                              .toStringAsFixed(2),
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w700,
                                     ),
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 12),
-                              if (row['Status'] == 'Ready') ...[
-                                if (sameHours(row)) ...[
-                                  metric(
-                                    'Weekly study target',
-                                    _goalDuration(updatedHours(row)),
-                                  ),
-                                  const SizedBox(height: 8),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Icon(Icons.schedule_rounded, color: blue, size: 20),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Weekly Study Targets',
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            '${selected.length} courses',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      for (final row in selected)
+                        Builder(
+                          builder: (context) {
+                            final risk =
+                                row['RiskLevel']?.toString() ?? 'Unassessed';
+                            final riskAccent = riskColour(risk);
+                            final oldHours = currentHours(row);
+                            final newHours = updatedHours(row);
+                            final changeAccent =
+                                oldHours == null || newHours == null
+                                ? blue
+                                : newHours > oldHours
+                                ? amber
+                                : green;
+                            final extra = _goalHours(
+                              row['GoalAdditionalHours'],
+                            );
+                            return panel(
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
                                   Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
-                                      Icon(
-                                        Icons.check_circle_outline,
-                                        size: 18,
-                                        color: colors.primary,
+                                      Container(
+                                        width: 34,
+                                        height: 34,
+                                        decoration: BoxDecoration(
+                                          color: riskAccent.withValues(
+                                            alpha: 0.12,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
+                                        ),
+                                        child: Icon(
+                                          Icons.menu_book_outlined,
+                                          color: riskAccent,
+                                          size: 19,
+                                        ),
                                       ),
-                                      const SizedBox(width: 7),
-                                      const Expanded(
-                                        child: Text(
-                                          'No change to weekly study time',
+                                      const SizedBox(width: 9),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              row['CourseName']?.toString() ??
+                                                  'Course',
+                                              style: theme.textTheme.titleSmall
+                                                  ?.copyWith(
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 7,
+                                                    vertical: 3,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: riskAccent.withValues(
+                                                  alpha: 0.10,
+                                                ),
+                                                borderRadius:
+                                                    BorderRadius.circular(8),
+                                              ),
+                                              child: Text(
+                                                '$risk Risk',
+                                                style: theme
+                                                    .textTheme
+                                                    .labelSmall
+                                                    ?.copyWith(
+                                                      color: riskAccent,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                    ),
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
                                     ],
                                   ),
-                                ] else ...[
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: metric(
-                                          review ? 'Original' : 'Current',
-                                          _goalDuration(currentHours(row)),
-                                        ),
+                                  const SizedBox(height: 12),
+                                  if (row['Status'] == 'Ready') ...[
+                                    if (sameHours(row)) ...[
+                                      timeTile(
+                                        'Weekly study target',
+                                        _goalDuration(newHours),
+                                        green,
                                       ),
-                                      Icon(
-                                        Icons.arrow_forward_rounded,
-                                        size: 18,
-                                        color: colors.onSurfaceVariant,
-                                      ),
-                                      const SizedBox(width: 12),
-                                      Expanded(
-                                        child: metric(
-                                          review ? 'Applied' : 'After applying',
-                                          _goalDuration(updatedHours(row)),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 8),
-                                ],
-                                Text(
-                                  'Goal adjustment: +${_goalDuration(_goalHours(row['GoalAdditionalHours']))}',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: colors.primary,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                ExpansionTile(
-                                  tilePadding: EdgeInsets.zero,
-                                  childrenPadding: EdgeInsets.zero,
-                                  title: const Text(
-                                    'Calculation details',
-                                    style: TextStyle(fontSize: 13),
-                                  ),
-                                  children: [
-                                    Align(
-                                      alignment: Alignment.centerLeft,
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
+                                      const SizedBox(height: 7),
+                                      Row(
                                         children: [
-                                          Text(
-                                            'Base study time: ${_goalDuration(_goalHours(row['RecommendedHours']))}',
+                                          Icon(
+                                            Icons.check_circle_outline,
+                                            size: 17,
+                                            color: green,
                                           ),
-                                          Text(
-                                            'Missed session recovery: ${_goalDuration(_goalHours(row['AdditionalRecoveryHours']))}',
-                                          ),
-                                          Text(
-                                            'CGPA goal adjustment: +${_goalDuration(_goalHours(row['GoalAdditionalHours']))}',
-                                          ),
-                                          const SizedBox(height: 6),
-                                          Text(
-                                            adjustments[row['StudentCourseID']
-                                                        .toString()]?['Reason']
-                                                    ?.toString() ??
-                                                'Review your study recommendations.',
+                                          const SizedBox(width: 6),
+                                          Expanded(
+                                            child: Text(
+                                              'No change to weekly study time',
+                                              style: theme.textTheme.bodySmall
+                                                  ?.copyWith(color: green),
+                                            ),
                                           ),
                                         ],
                                       ),
+                                    ] else
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: timeTile(
+                                              review ? 'Original' : 'Current',
+                                              _goalDuration(oldHours),
+                                              blue,
+                                            ),
+                                          ),
+                                          Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 7,
+                                            ),
+                                            child: Icon(
+                                              Icons.arrow_forward_rounded,
+                                              size: 18,
+                                              color: colors.onSurfaceVariant,
+                                            ),
+                                          ),
+                                          Expanded(
+                                            child: timeTile(
+                                              review ? 'Applied' : 'New target',
+                                              _goalDuration(newHours),
+                                              changeAccent,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    if (oldHours != null &&
+                                        newHours != null &&
+                                        !sameHours(row))
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 6),
+                                        child: Text(
+                                          'Change from ${review ? 'original' : 'current'}: ${newHours >= oldHours ? '+' : '-'}${_goalDuration((newHours - oldHours).abs())}',
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(
+                                                color: changeAccent,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                        ),
+                                      ),
+                                    const SizedBox(height: 8),
+                                    Row(
+                                      children: [
+                                        Icon(
+                                          Icons.add_circle_outline,
+                                          color: blue,
+                                          size: 17,
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child: Text(
+                                            'Goal-based extra time',
+                                            style: theme.textTheme.bodySmall
+                                                ?.copyWith(
+                                                  color:
+                                                      colors.onSurfaceVariant,
+                                                ),
+                                          ),
+                                        ),
+                                        Text(
+                                          extra == null
+                                              ? 'Not available'
+                                              : '+${_goalDuration(extra)}',
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(
+                                                color: blue,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                        ),
+                                      ],
                                     ),
-                                  ],
-                                ),
-                              ] else
-                                const Text(
-                                  'Academic data incomplete. No adjusted weekly target is available.',
-                                ),
-                            ],
-                          ),
+                                    const SizedBox(height: 4),
+                                    ExpansionTile(
+                                      tilePadding: EdgeInsets.zero,
+                                      childrenPadding: const EdgeInsets.only(
+                                        bottom: 5,
+                                      ),
+                                      shape: const Border(),
+                                      collapsedShape: const Border(),
+                                      dense: true,
+                                      visualDensity: VisualDensity.compact,
+                                      title: const Text(
+                                        'Calculation details',
+                                        style: TextStyle(fontSize: 13),
+                                      ),
+                                      children: [
+                                        Align(
+                                          alignment: Alignment.centerLeft,
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                'Base study time: ${_goalDuration(_goalHours(row['RecommendedHours']))}',
+                                              ),
+                                              Text(
+                                                'Missed session recovery: ${_goalDuration(_goalHours(row['AdditionalRecoveryHours']))}',
+                                              ),
+                                              Text(
+                                                'CGPA goal adjustment: ${extra == null ? 'Not available' : '+${_goalDuration(extra)}'}',
+                                              ),
+                                              const SizedBox(height: 6),
+                                              Text(
+                                                adjustments[row['StudentCourseID']
+                                                            .toString()]?['Reason']
+                                                        ?.toString() ??
+                                                    'Review your study recommendations.',
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ] else
+                                    Text(
+                                      'Academic data incomplete. No adjusted weekly target is available.',
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            color: colors.onSurfaceVariant,
+                                          ),
+                                    ),
+                                ],
+                              ),
+                            );
+                          },
                         ),
                     ],
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Row(
-                        children: [
-                          const Expanded(
-                            child: Text('Goal-based extra time per week'),
-                          ),
-                          Text(
-                            _goalDuration(totalExtra),
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color: colors.primary,
+                      Container(
+                        padding: const EdgeInsets.all(11),
+                        decoration: BoxDecoration(
+                          color: blue.withValues(alpha: 0.09),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.more_time_rounded,
+                              color: blue,
+                              size: 22,
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Goal-based extra time (total)',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: colors.onSurface,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              ready.isEmpty
+                                  ? 'Pending'
+                                  : _goalDuration(totalExtra),
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                color: blue,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                       const SizedBox(height: 6),
+
+                      if (pendingStudyData)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Text(
+                            'Study hours for some courses are not available yet. Your goal can still be saved.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: amber,
+                            ),
+                          ),
+                        ),
                       Text(
                         unchanged
                             ? 'Weekly study times remain unchanged. Your CGPA goal can still be saved for future plans.'
@@ -664,7 +959,7 @@ class _GpaWhatIfPageState extends State<GpaWhatIfPage> {
                           color: colors.onSurfaceVariant,
                         ),
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 8),
                       FilledButton.icon(
                         onPressed: () => Navigator.pop(pageContext, !review),
                         icon: const Icon(Icons.check),
@@ -679,6 +974,9 @@ class _GpaWhatIfPageState extends State<GpaWhatIfPage> {
                       if (!review)
                         TextButton(
                           onPressed: () => Navigator.pop(pageContext, false),
+                          style: TextButton.styleFrom(
+                            foregroundColor: colors.error,
+                          ),
                           child: const Text('Cancel'),
                         ),
                     ],
@@ -697,7 +995,7 @@ class _GpaWhatIfPageState extends State<GpaWhatIfPage> {
     return true;
   }
 
-  // UX_GOAL_PROGRESS_NAV_V1
+  
   Future<void> _openAppliedStudyProgress() async {
     if (_goalBusy || _appliedGoal == null || !mounted) return;
     FocusScope.of(context).unfocus();
@@ -726,11 +1024,11 @@ class _GpaWhatIfPageState extends State<GpaWhatIfPage> {
     }
   }
 
-  // UX_GOAL_CLEAN_UI_V1
+  
 
-  // UX_GOAL_DIRTY_STATE_V1
+  
 
-  // UX_GOAL_DISABLE_UNACHIEVABLE_V1
+  
   bool get _canApplyStudyGoal {
     final target = targetCgpa;
     final required = requiredGpa;
@@ -745,95 +1043,445 @@ class _GpaWhatIfPageState extends State<GpaWhatIfPage> {
         required.isFinite &&
         required <= 4.0 &&
         courses.isNotEmpty &&
-        courses.every((c) => c.studentCourseId != null);
+        _linkedInputsCurrent;
+  }
+
+  
+  double? _goalNumber(dynamic value) => parseNumber(value?.toString() ?? '');
+
+  bool _sameGoalNumber(dynamic a, dynamic b, {double tolerance = 0.000001}) {
+    final x = _goalNumber(a);
+    final y = _goalNumber(b);
+    return x != null && y != null && (x - y).abs() <= tolerance;
+  }
+
+  Map<String, dynamic>? _enrolmentFor(int? id) {
+    if (id == null) {
+      return null;
+    }
+    for (final row in myEnrolledCourses) {
+      if (int.tryParse(row['StudentCourseID'].toString()) == id) {
+        return row;
+      }
+    }
+    return null;
+  }
+
+  double? _currentEnrolmentCredits(Map<String, dynamic> row) {
+    final raw = row['Course'];
+    final credit = _goalNumber(
+      row['CreditHoursOverride'] ?? (raw is Map ? raw['CreditHours'] : null),
+    );
+    return credit != null && credit > 0 ? credit : null;
+  }
+
+  
+  bool _checkingGoalCourses = false;
+
+  String? _cgpaInputError(TextEditingController controller) {
+    if (controller.text.trim().isEmpty) {
+      return null;
+    }
+    final value = parseNumber(controller.text);
+    if (value == null) {
+      return 'Enter a valid number';
+    }
+    if (value < 0 || value > 4) {
+      return 'Use 0.00–4.00';
+    }
+    return null;
+  }
+
+  String? get _previousCreditsError {
+    if (previousCreditsController.text.trim().isEmpty) {
+      return null;
+    }
+    final value = previousCredits;
+    if (value == null || value < 0) {
+      return 'Enter valid credits';
+    }
+    if (value == 0 && previousCgpa != null && previousCgpa != 0) {
+      return 'Credits must be above 0';
+    }
+    return null;
+  }
+
+  String? get _goalCourseIssue {
+    if (enrollmentLoadError != null) {
+      return 'My Courses could not be loaded. Refresh the course list and try again.';
+    }
+    final ids = <int>{};
+    for (var i = 0; i < courses.length; i++) {
+      final course = courses[i];
+      final id = course.studentCourseId;
+      final name = course.linkedToEnrollment
+          ? _gpaDisplayName(course)
+          : course.name.text.trim();
+      final label = name.isEmpty || name == 'Enrolled course'
+          ? 'Course ${i + 1}'
+          : name;
+      if (id == null) {
+        return '$label is a simulation-only course. Link it to My Courses or remove it from this simulation.';
+      }
+      final row = _enrolmentFor(id);
+      if (row == null) {
+        return '$label is no longer linked to My Courses. Choose its current enrolment.';
+      }
+      if (!ids.add(id)) {
+        return '$label is included twice. Remove the duplicate simulation entry.';
+      }
+      final credits = _currentEnrolmentCredits(row);
+      if (credits == null) {
+        return '$label has missing or invalid credit hours. Update its credits in Course Selection.';
+      }
+      if (!_sameGoalNumber(course.credits.text, credits)) {
+        return '$label has different credit hours in My Courses. Refresh to use the current credits.';
+      }
+    }
+    return null;
+  }
+
+  bool get _linkedInputsCurrent => _goalCourseIssue == null;
+
+  String? get _goalInputIssue {
+    if (courses.isEmpty) {
+      return 'Add at least one course from My Courses.';
+    }
+    if (!validCourses) {
+      return 'Enter positive credit hours for every course.';
+    }
+    if (!validHistory) {
+      return 'Enter valid previous results or select your first semester.';
+    }
+    if (targetCgpa == null || targetCgpa! < 0 || targetCgpa! > 4) {
+      return 'Enter a target CGPA between 0.00 and 4.00.';
+    }
+    if (requiredGpa == null || !requiredGpa!.isFinite || requiredGpa! > 4.0) {
+      return 'This target needs a GPA above 4.00. Choose a lower target.';
+    }
+    return null;
+  }
+
+  Future<bool> _refreshGoalCourseLinks() async {
+    if (_checkingGoalCourses || _goalBusy || !mounted) {
+      return false;
+    }
+    setState(() => _checkingGoalCourses = true);
+    try {
+      if (!await _checkGoalSession()) {
+        return false;
+      }
+      final owner = await StudentLocalStorage.scopedKey(_saveKey);
+      if (_cloudSimulationOwner != null && _cloudSimulationOwner != owner) {
+        throw StateError('Account changed. Reopen the calculator.');
+      }
+      // Discard cached enrolment data before explicitly refreshing.
+      FastApiCache.clear();
+      final rows = await EnrollmentService.myEnrollments();
+      if (owner != await StudentLocalStorage.scopedKey(_saveKey)) {
+        throw StateError('Account changed. Reopen the calculator.');
+      }
+      if (!mounted) {
+        return false;
+      }
+      final before = _createSnapshot();
+      setState(() {
+        myEnrolledCourses = rows;
+        enrollmentLoadError = null;
+        _syncLinkedSimulationCourses();
+      });
+      if (before != _createSnapshot()) {
+        _saveNow();
+      }
+      return true;
+    } catch (error) {
+      if (mounted) {
+        setState(() => enrollmentLoadError = error.toString());
+        AppPopup.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Unable to refresh My Courses. Please try again.'),
+          ),
+        );
+      }
+      return false;
+    } finally {
+      if (mounted) {
+        setState(() => _checkingGoalCourses = false);
+      }
+    }
+  }
+
+  Future<void> _checkAndApplyGoal() async {
+    if (_goalBusy || _checkingGoalCourses) {
+      return;
+    }
+    // Refresh only when the course checks fail. Preserve the draft and grades.
+    if (!_linkedInputsCurrent && !await _refreshGoalCourseLinks()) {
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    final issue = _goalCourseIssue ?? _goalInputIssue;
+    if (issue != null) {
+      AppPopup.of(context).showSnackBar(SnackBar(content: Text(issue)));
+      return;
+    }
+    if (!_canApplyStudyGoal) {
+      return;
+    }
+    if (_goalHasChanges) {
+      await applyTargetToStudyPlan();
+    } else {
+      await _openAppliedStudyProgress();
+    }
+  }
+
+  bool _needsCourseLink(_GradeCourse course) =>
+      course.studentCourseId == null ||
+      _enrolmentFor(course.studentCourseId) == null;
+
+  Widget _goalValidationNotice() {
+    final issue = _goalCourseIssue ?? _goalInputIssue;
+    if (issue == null) {
+      return const SizedBox.shrink();
+    }
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: colors.error.withValues(alpha: 0.07),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.info_outline, size: 19, color: colors.error),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                issue,
+                style: TextStyle(
+                  color: colors.onSurface,
+                  fontSize: 12,
+                  height: 1.4,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _syncLinkedSimulationCourses() {
+    for (final course in courses) {
+      final row = _enrolmentFor(course.studentCourseId);
+      if (row == null) {
+        continue;
+      }
+      final credit = _currentEnrolmentCredits(row);
+      course.name.text = _gpaEnrollmentName(row);
+      course.credits.text = credit == null
+          ? ''
+          : credit == credit.roundToDouble()
+          ? credit.toStringAsFixed(0)
+          : credit.toString();
+    }
+  }
+
+  Map<String, dynamic> _validatedGoalPreview(
+    Map<String, dynamic> goal,
+    Map<String, dynamic> analysis, {
+    required bool review,
+  }) {
+    final grades = goal['predicted_grades'];
+    final raw = analysis['CourseAdjustments'];
+    if (grades is! Map ||
+        raw is! List ||
+        raw.length != grades.length ||
+        !_sameGoalNumber(analysis['TargetCGPA'], goal['target_cgpa'])) {
+      throw StateError(
+        'The study goal response does not match the requested goal. Please retry.',
+      );
+    }
+    final seen = <String>{};
+    var credits = 0.0;
+    var points = 0.0;
+    for (final item in raw) {
+      if (item is! Map) {
+        throw StateError('Invalid course in goal preview.');
+      }
+      final id = item['StudentCourseID'].toString();
+      final credit = _goalNumber(item['CreditHours']);
+      final grade = _goalNumber(item['PredictedGradePoint']);
+      if (!seen.add(id) ||
+          !grades.containsKey(id) ||
+          credit == null ||
+          credit <= 0 ||
+          grade == null ||
+          grade < 0 ||
+          grade > 4 ||
+          !_sameGoalNumber(grade, grades[id])) {
+        throw StateError(
+          'Course data in the goal preview has changed. Reopen the calculator.',
+        );
+      }
+      if (!review) {
+        final row = _enrolmentFor(int.tryParse(id));
+        if (row == null ||
+            !_sameGoalNumber(credit, _currentEnrolmentCredits(row))) {
+          throw StateError(
+            'Course credits have changed. Reopen the calculator to refresh them.',
+          );
+        }
+      }
+      credits += credit;
+      points += credit * grade;
+    }
+    final previous = _goalNumber(goal['previous_cgpa']);
+    final completed = _goalNumber(goal['previous_credits']);
+    final target = _goalNumber(goal['target_cgpa']);
+    if (credits <= 0 ||
+        previous == null ||
+        completed == null ||
+        target == null ||
+        previous < 0 ||
+        previous > 4 ||
+        completed < 0 ||
+        target < 0 ||
+        target > 4 ||
+        (completed == 0 && previous != 0)) {
+      throw StateError('The study goal contains invalid academic inputs.');
+    }
+    final gpa = points / credits;
+    final cgpa = (previous * completed + points) / (completed + credits);
+    final required =
+        (target * (completed + credits) - previous * completed) / credits;
+    // The backend rounds these response fields to three decimal places.
+    if (!_sameGoalNumber(analysis['ProjectedGPA'], gpa, tolerance: 0.000501) ||
+        !_sameGoalNumber(
+          analysis['ProjectedCGPA'],
+          cgpa,
+          tolerance: 0.000501,
+        ) ||
+        !_sameGoalNumber(
+          analysis['RequiredGPA'],
+          required,
+          tolerance: 0.000501,
+        )) {
+      throw StateError(
+        'GPA results do not match the server calculation. Goal not applied.',
+      );
+    }
+    return {
+      ...analysis,
+      'ProjectedGPA': gpa,
+      'ProjectedCGPA': cgpa,
+      'RequiredGPA': required,
+    };
   }
 
   bool get _goalHasChanges {
     final goal = _appliedGoal;
-    if (goal == null) return true;
-
-    final savedTarget = double.tryParse(goal['target_cgpa'].toString());
-
-    if (targetCgpa == null || savedTarget == null) {
+    if (goal == null ||
+        !_linkedInputsCurrent ||
+        !_sameGoalNumber(targetCgpa, goal['target_cgpa']) ||
+        !_sameGoalNumber(previousCgpa, goal['previous_cgpa']) ||
+        !_sameGoalNumber(previousCredits, goal['previous_credits'])) {
       return true;
     }
-
-    if ((targetCgpa! - savedTarget).abs() > 0.000001) {
-      return true;
-    }
-
-    if (previousCgpa != goal['previous_cgpa'] ||
-        previousCredits != goal['previous_credits']) {
-      return true;
-    }
-
     final savedGrades = goal['predicted_grades'];
     if (savedGrades is! Map || savedGrades.length != courses.length) {
       return true;
     }
-
     for (final course in courses) {
-      if (savedGrades[course.studentCourseId.toString()] !=
-          gradePoints[course.grade]) {
+      if (!_sameGoalNumber(
+        savedGrades[course.studentCourseId.toString()],
+        gradePoints[course.grade],
+      )) {
         return true;
       }
     }
-
     return false;
   }
 
   Widget _appliedGoalCard() {
     final goal = _appliedGoal;
     if (goal == null) return const SizedBox.shrink();
-
     final colors = Theme.of(context).colorScheme;
-    final target = double.tryParse(goal['target_cgpa'].toString());
-
-    return Card(
-      margin: const EdgeInsets.symmetric(vertical: 6),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  Icons.check_circle_outline,
-                  color: colors.primary,
-                  size: 21,
+    final saved = _goalNumber(goal['target_cgpa']);
+    final dirty = _goalHasChanges;
+    final accent = dirty
+        ? (Theme.of(context).brightness == Brightness.dark
+              ? const Color(0xFFFFCA80)
+              : const Color(0xFF96580D))
+        : colors.primary;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                dirty ? Icons.info_outline : Icons.check_circle_outline,
+                color: accent,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  dirty ? 'Changes not applied' : 'Study goal applied',
+                  style: TextStyle(color: accent, fontWeight: FontWeight.w700),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    _goalHasChanges ? 'Unsaved Changes' : 'Study Goal Applied',
-                    style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Saved goal: ${saved?.toStringAsFixed(2) ?? "--"}',
+                  style: TextStyle(
+                    color: colors.onSurface,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'Target CGPA',
-              style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12),
-            ),
-            Text(
-              target?.toStringAsFixed(2) ?? '--',
-              style: TextStyle(
-                fontSize: 28,
-                fontWeight: FontWeight.w700,
-                color: colors.primary,
               ),
+              if (dirty)
+                Expanded(
+                  child: Text(
+                    'New goal: ${targetCgpa?.toStringAsFixed(2) ?? "--"}',
+                    textAlign: TextAlign.end,
+                    style: TextStyle(
+                      color: accent,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            dirty
+                ? 'Your study plan still uses the saved goal. Preview and apply the new goal to update it.'
+                : 'Future study plans use this goal.',
+            style: TextStyle(
+              color: colors.onSurfaceVariant,
+              fontSize: 12,
+              height: 1.35,
             ),
-            const SizedBox(height: 8),
-            Text(
-              _goalHasChanges
-                  ? 'Apply your changes to update your study plan.'
-                  : 'Your goal will be used in future study plans.',
-              style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -887,6 +1535,15 @@ class _GpaWhatIfPageState extends State<GpaWhatIfPage> {
       return;
     }
 
+    if (!_linkedInputsCurrent) {
+      AppPopup.of(context).showSnackBar(
+        SnackBar(
+          content: Text(_goalCourseIssue ?? 'Check your course details.'),
+        ),
+      );
+      return;
+    }
+    final draftSnapshot = _createSnapshot();
     final predictedGrades = <String, double>{};
 
     for (final course in courses) {
@@ -915,6 +1572,11 @@ class _GpaWhatIfPageState extends State<GpaWhatIfPage> {
       if (owner != await StudentLocalStorage.scopedKey('goal_preview_owner')) {
         throw StateError('The signed-in account changed. Goal not saved.');
       }
+      if (!mounted || draftSnapshot != _createSnapshot()) {
+        throw StateError(
+          'Your simulation changed. Preview the updated goal before saving.',
+        );
+      }
       final saved = await StudentLocalStorage.saveGoal(goal);
       if (!saved) throw StateError('Goal could not be saved.');
       final verified = await StudentLocalStorage.readGoal();
@@ -927,7 +1589,7 @@ class _GpaWhatIfPageState extends State<GpaWhatIfPage> {
         _appliedGoal = verified;
         _goalStatusUnavailable = false;
       });
-      // UX_GOAL_SUCCESS_ARROW_V1
+      
       AppPopup.show(
         context,
         type: AppPopupType.success,
@@ -989,108 +1651,17 @@ class _GpaWhatIfPageState extends State<GpaWhatIfPage> {
   // --------------------------------
 
   Future<void> _showGuideOnFirstVisit() async {
-    final prefs = await SharedPreferences.getInstance();
-
-    if (!mounted) return;
-
-    if (prefs.getBool(_guideKey) == true) return;
-
-    await _showInstructionDialog();
-
-    if (!mounted) return;
-
-    await prefs.setBool(_guideKey, true);
+    if (!mounted) {
+      return;
+    }
+    await UniPageGuide.first(context, UniGuide.gpa);
   }
 
   Future<void> _showInstructionDialog() async {
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) {
-        return AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-          ),
-          title: const Row(
-            children: [
-              Icon(Icons.help_outline, color: primary),
-              SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'How to Use GPA & CGPA',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                ),
-              ),
-            ],
-          ),
-          content: const SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '1. Add Your Courses',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-                SizedBox(height: 5),
-                Text('Enter course names and credit hours.'),
-                SizedBox(height: 15),
-                Text(
-                  '2. Select Expected Grades',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-                SizedBox(height: 5),
-                Text('Choose a predicted grade for each course.'),
-                SizedBox(height: 15),
-                Text(
-                  '3. Calculate GPA & CGPA',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-                SizedBox(height: 5),
-                Text(
-                  'Enter your previous CGPA and completed '
-                  'credits to calculate your projected CGPA.',
-                ),
-                SizedBox(height: 15),
-                Text(
-                  '4. Set Your Target CGPA',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-                SizedBox(height: 5),
-                Text(
-                  'Enter your target to view the required '
-                  'GPA and recommendations.',
-                ),
-                SizedBox(height: 15),
-                Text(
-                  '5. Try What-if Simulation',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-                SizedBox(height: 5),
-                Text(
-                  'Change grades or add and remove courses '
-                  'to compare academic outcomes.',
-                ),
-                SizedBox(height: 15),
-                Text(
-                  'Your simulation is saved automatically '
-                  'to your account.',
-                  style: TextStyle(color: primary, fontWeight: FontWeight.w500),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            FilledButton(
-              onPressed: () {
-                Navigator.of(dialogContext).pop();
-              },
-              child: const Text('Got it'),
-            ),
-          ],
-        );
-      },
-    );
+    if (!mounted) {
+      return;
+    }
+    await UniPageGuide.show(context, UniGuide.gpa);
   }
 
   // --------------------------------
@@ -1152,7 +1723,7 @@ class _GpaWhatIfPageState extends State<GpaWhatIfPage> {
 
   double? get targetCgpa => parseNumber(targetCgpaController.text);
 
-  // UX_FIRST_SEMESTER_PROGRESS_V1
+  
   bool get _firstSemester => previousCgpa == 0 && previousCredits == 0;
 
   Widget _firstSemesterChoice() {
@@ -1176,7 +1747,7 @@ class _GpaWhatIfPageState extends State<GpaWhatIfPage> {
     );
   }
 
-  // UX_FIRST_SEMESTER_CIRCLE_UI_V1
+  
   Widget _firstSemesterSummary() {
     final colors = Theme.of(context).colorScheme;
     Widget detail(String label, String value) {
@@ -1221,7 +1792,7 @@ class _GpaWhatIfPageState extends State<GpaWhatIfPage> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Your first semester GPA will also be your CGPA.',
+                  'No previous results yet. Your first semester GPA becomes your CGPA when results are released.',
                   style: TextStyle(
                     fontSize: 13,
                     color: colors.onPrimaryContainer,
@@ -1235,7 +1806,7 @@ class _GpaWhatIfPageState extends State<GpaWhatIfPage> {
         const SizedBox(height: 14),
         detail('Previous CGPA', 'N/A'),
         const SizedBox(height: 12),
-        detail('Previously Completed Credits', '0'),
+        detail('Completed Credits', '0'),
       ],
     );
   }
@@ -1317,17 +1888,15 @@ class _GpaWhatIfPageState extends State<GpaWhatIfPage> {
     final rawCourse = enrollment['Course'];
     if (rawCourse is! Map) return;
 
-    final course = Map<String, dynamic>.from(rawCourse);
+    final effectiveCredits = _currentEnrolmentCredits(enrollment);
+    final displayName = _gpaEnrollmentName(enrollment);
 
     setState(() {
       courses.add(
         _GradeCourse(
           studentCourseId: id,
-          courseName:
-              course['CourseName']?.toString() ??
-              course['CourseCode']?.toString() ??
-              'Course',
-          creditHours: course['CreditHours']?.toString() ?? '3',
+          courseName: displayName,
+          creditHours: effectiveCredits?.toString() ?? '',
           grade: 'B',
         ),
       );
@@ -1336,77 +1905,237 @@ class _GpaWhatIfPageState extends State<GpaWhatIfPage> {
     _saveNow();
   }
 
-  Widget myCoursesPicker() {
-    return panel(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Add from My Courses',
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Select an enrolled course to include it '
-            'in your What-If calculation.',
-            style: TextStyle(fontSize: 12),
-          ),
-          const SizedBox(height: 12),
-          if (enrollmentLoadError != null)
-            Text(
-              'Unable to load My Courses: $enrollmentLoadError',
-              style: const TextStyle(color: Colors.red),
+  String _gpaEnrollmentName(Map<String, dynamic> enrollment) {
+    final raw = enrollment['Course'];
+    final name = raw is Map ? raw['CourseName']?.toString().trim() : null;
+    return name == null || name.isEmpty ? 'Enrolled course' : name;
+  }
+
+  String _gpaDisplayName(_GradeCourse course) {
+    if (!course.linkedToEnrollment) {
+      return course.name.text;
+    }
+    for (final row in myEnrolledCourses) {
+      if (int.tryParse(row['StudentCourseID'].toString()) ==
+          course.studentCourseId) {
+        return _gpaEnrollmentName(row);
+      }
+    }
+    // Never fall back to a catalogue code from a historical snapshot.
+    return 'Enrolled course';
+  }
+
+  Future<void> _pickGpaCourse({_GradeCourse? replace}) async {
+    FocusScope.of(context).unfocus();
+    final included = courses
+        .where((c) => !identical(c, replace))
+        .map((c) => c.studentCourseId)
+        .whereType<int>()
+        .toSet();
+    final rows =
+        myEnrolledCourses
+            .where(
+              (row) => int.tryParse(row['StudentCourseID'].toString()) != null,
             )
-          else if (myEnrolledCourses.isEmpty)
-            const Text('No enrolled courses available.')
-          else ...[
-            DropdownButtonFormField<int>(
-              key: ValueKey(selectedEnrollmentId),
-              initialValue: selectedEnrollmentId,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Select My Course',
-                border: OutlineInputBorder(),
-              ),
-              items: myEnrolledCourses.map((enrollment) {
-                final raw = enrollment['Course'];
-                final course = raw is Map
-                    ? Map<String, dynamic>.from(raw)
-                    : <String, dynamic>{};
-
-                final id = int.parse(enrollment['StudentCourseID'].toString());
-
-                return DropdownMenuItem<int>(
-                  value: id,
-                  child: Text(
-                    '${course['CourseCode'] ?? ''} - '
-                    '${course['CourseName'] ?? 'Course'}',
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                );
-              }).toList(),
-              onChanged: (value) {
-                setState(() {
-                  selectedEnrollmentId = value;
-                });
-              },
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: selectedEnrollmentId == null
-                    ? null
-                    : addEnrolledCourse,
-                icon: const Icon(Icons.add),
-                label: const Text('Add to Calculator'),
-              ),
-            ),
-          ],
-        ],
+            .toList()
+          ..sort(
+            (a, b) => _gpaEnrollmentName(
+              a,
+            ).toLowerCase().compareTo(_gpaEnrollmentName(b).toLowerCase()),
+          );
+    var query = '';
+    final id = await showModalBottomSheet<int>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (sheetContext) => Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
+        ),
+        child: FractionallySizedBox(
+          heightFactor: 0.80,
+          child: StatefulBuilder(
+            builder: (sheetContext, updateSheet) {
+              final colors = Theme.of(sheetContext).colorScheme;
+              final visible = rows
+                  .where(
+                    (row) =>
+                        _gpaEnrollmentName(row).toLowerCase().contains(query),
+                  )
+                  .toList();
+              return SafeArea(
+                top: false,
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 0, 8, 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              replace == null
+                                  ? 'Select Course'
+                                  : 'Link to My Courses',
+                              style: Theme.of(sheetContext).textTheme.titleLarge
+                                  ?.copyWith(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Close',
+                            onPressed: () => Navigator.pop(sheetContext),
+                            icon: const Icon(Icons.close),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
+                      child: TextField(
+                        decoration: _gpaField(
+                          'Search courses',
+                        ).copyWith(prefixIcon: const Icon(Icons.search)),
+                        onChanged: (value) => updateSheet(
+                          () => query = value.trim().toLowerCase(),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: visible.isEmpty
+                          ? const Center(child: Text('No matching courses'))
+                          : ListView.separated(
+                              padding: const EdgeInsets.fromLTRB(18, 0, 18, 16),
+                              itemCount: visible.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(height: 6),
+                              itemBuilder: (context, index) {
+                                final row = visible[index];
+                                final id = int.parse(
+                                  row['StudentCourseID'].toString(),
+                                );
+                                final added = included.contains(id);
+                                final credits = _currentEnrolmentCredits(row);
+                                return Material(
+                                  color: colors.surfaceContainerHighest
+                                      .withValues(alpha: 0.45),
+                                  borderRadius: BorderRadius.circular(14),
+                                  child: ListTile(
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                    leading: Icon(
+                                      added
+                                          ? Icons.check_circle
+                                          : Icons.school_outlined,
+                                      color: added
+                                          ? const Color(0xFF248653)
+                                          : colors.primary,
+                                    ),
+                                    title: Text(_gpaEnrollmentName(row)),
+                                    subtitle: Text(
+                                      added
+                                          ? 'Already added'
+                                          : credits == null
+                                          ? 'Enrolled course'
+                                          : '$credits credits',
+                                    ),
+                                    trailing: added
+                                        ? null
+                                        : Icon(
+                                            Icons.add_circle_outline,
+                                            color: colors.primary,
+                                          ),
+                                    onTap: added
+                                        ? null
+                                        : () => Navigator.pop(sheetContext, id),
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
       ),
     );
+    if (!mounted || id == null) {
+      return;
+    }
+    if (replace == null) {
+      selectedEnrollmentId = id;
+      addEnrolledCourse();
+      return;
+    }
+    final index = courses.indexOf(replace);
+    final row = _enrolmentFor(id);
+    if (index < 0 ||
+        row == null ||
+        courses.any((c) => !identical(c, replace) && c.studentCourseId == id)) {
+      return;
+    }
+    final credit = _currentEnrolmentCredits(row);
+    if (credit == null) {
+      AppPopup.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Update the course credit hours in My Courses first.'),
+        ),
+      );
+      return;
+    }
+    setState(() {
+      courses[index] = _GradeCourse(
+        studentCourseId: id,
+        courseName: _gpaEnrollmentName(row),
+        creditHours: credit == credit.roundToDouble()
+            ? credit.toStringAsFixed(0)
+            : credit.toString(),
+        grade: replace.grade,
+      );
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => replace.dispose());
+    _saveNow();
   }
+
+  Widget myCoursesPicker() {
+    final colors = Theme.of(context).colorScheme;
+    final remaining = myEnrolledCourses.where((row) {
+      final id = int.tryParse(row['StudentCourseID'].toString());
+      return id != null && !courses.any((c) => c.studentCourseId == id);
+    }).length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (enrollmentLoadError != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              'Unable to load My Courses. Reopen this page to retry.',
+              style: TextStyle(color: colors.error, fontSize: 13),
+            ),
+          ),
+        FilledButton.icon(
+          onPressed: remaining == 0 ? null : _pickGpaCourse,
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+          icon: const Icon(Icons.add_rounded),
+          label: const Text('Add from My Courses'),
+        ),
+        if (enrollmentLoadError == null && remaining == 0)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              myEnrolledCourses.isEmpty
+                  ? 'No enrolled courses available.'
+                  : 'All enrolled courses added.',
+              style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12),
+            ),
+          ),
+      ],
+    );
+  }
+
   // --------------------------------
   // COURSE MANAGEMENT
   // --------------------------------
@@ -1439,20 +2168,42 @@ class _GpaWhatIfPageState extends State<GpaWhatIfPage> {
   // UI COMPONENTS
   // --------------------------------
 
+  
+  InputDecoration _gpaField(String label, {String? hint}) {
+    final colors = Theme.of(context).colorScheme;
+    final border = OutlineInputBorder(borderRadius: BorderRadius.circular(12));
+    return InputDecoration(
+      labelText: label,
+      hintText: hint,
+      filled: true,
+      fillColor: colors.surfaceContainerHighest.withValues(alpha: 0.35),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+      border: border,
+      enabledBorder: border.copyWith(
+        borderSide: BorderSide(color: colors.outlineVariant),
+      ),
+      focusedBorder: border.copyWith(
+        borderSide: BorderSide(color: colors.primary, width: 1.5),
+      ),
+    );
+  }
+
   Widget sectionTitle(String title, IconData icon) {
+    final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.only(top: 22, bottom: 12),
+      padding: const EdgeInsets.only(top: 18, bottom: 9),
       child: Row(
         children: [
-          Icon(icon, color: primary),
-          const SizedBox(width: 10),
+          Icon(icon, size: 21, color: theme.colorScheme.primary),
+          const SizedBox(width: 8),
           Expanded(
             child: Text(
               title,
-              style: const TextStyle(
-                fontSize: 19,
-                fontWeight: FontWeight.bold,
-                color: dark,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: theme.brightness == Brightness.dark
+                    ? theme.colorScheme.onSurface
+                    : dark,
               ),
             ),
           ),
@@ -1462,147 +2213,278 @@ class _GpaWhatIfPageState extends State<GpaWhatIfPage> {
   }
 
   Widget panel({required Widget child}) {
+    final colors = Theme.of(context).colorScheme;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: colors.outlineVariant.withValues(alpha: 0.7)),
       ),
       child: child,
     );
   }
 
-  Widget resultCard(String title, String value, IconData icon) {
+  Widget _gpaOverview() {
+    final gpa = semesterGpa;
+    final cgpa = projectedCgpa;
+    final value = validCourses ? totalCredits : null;
+    final credits = value == null
+        ? '--'
+        : value == value.roundToDouble()
+        ? value.toStringAsFixed(0)
+        : value.toString();
+    Widget metric(String label, double? n) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(color: Color(0xFFE2EAFF), fontSize: 12),
+        ),
+        const SizedBox(height: 5),
+        Text(
+          n?.toStringAsFixed(2) ?? '--',
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 28,
+            fontWeight: FontWeight.w700,
+            height: 1.1,
+          ),
+        ),
+      ],
+    );
+    final target = targetCgpa;
+    final validTarget = target != null && target >= 0 && target <= 4;
     return Container(
-      width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: primary.withValues(alpha: 0.07),
-        borderRadius: BorderRadius.circular(16),
+        color: const Color(0xFF284DB7),
+        borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: primary, size: 26),
+          const Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'YOUR GRADE SIMULATION',
+                  style: TextStyle(
+                    color: Color(0xFFE2EAFF),
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.7,
+                  ),
+                ),
+              ),
+              Icon(Icons.insights_rounded, color: Colors.white, size: 21),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: metric('Estimated GPA', gpa)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _firstSemester
+                    ? metric('Your goal', validTarget ? target : null)
+                    : metric('Estimated CGPA', cgpa),
+              ),
+            ],
+          ),
           const SizedBox(height: 10),
           Text(
-            title,
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 13, color: Color(0xFF526078)),
-          ),
-          const SizedBox(height: 7),
-          Text(
-            value,
+            _firstSemester
+                ? 'First semester · No official results yet.'
+                : 'Based on the grades you select, not official results.',
             style: const TextStyle(
-              fontSize: 25,
-              fontWeight: FontWeight.bold,
-              color: primary,
+              color: Color(0xFFE2EAFF),
+              fontSize: 12,
+              height: 1.35,
             ),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            '${courses.length} selected ${courses.length == 1 ? 'course' : 'courses'} · $credits credits · Simulation only',
+            style: const TextStyle(color: Color(0xFFE2EAFF), fontSize: 11),
           ),
         ],
       ),
     );
   }
 
+  Color _gpaGradeColour(double point) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    if (point >= 3.0) {
+      return isDark ? const Color(0xFF91D9A8) : const Color(0xFF187743);
+    }
+    if (point >= 2.0) {
+      return isDark ? const Color(0xFFFFCF86) : const Color(0xFF9A5A0B);
+    }
+    return isDark ? const Color(0xFFFFAAAA) : const Color(0xFFB83232);
+  }
+
   Widget courseCard(int index) {
     final course = courses[index];
-
+    final colors = Theme.of(context).colorScheme;
+    final point = gradePoints[course.grade]!;
+    final accent = _gpaGradeColour(point);
     return Padding(
       key: ObjectKey(course),
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 9),
       child: panel(
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Expanded(
-                  child: Text(
-                    'Course ${index + 1}',
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: dark,
-                    ),
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: colors.primary.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(11),
                   ),
+                  child: Icon(
+                    course.linkedToEnrollment
+                        ? Icons.school_outlined
+                        : Icons.edit_note_rounded,
+                    color: colors.primary,
+                    size: 21,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: course.linkedToEnrollment
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _gpaDisplayName(course),
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              '${course.credits.text} credits',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        )
+                      : TextField(
+                          controller: course.name,
+                          decoration: _gpaField('Course name'),
+                          onChanged: (_) => _onChanged(),
+                        ),
                 ),
                 IconButton(
                   tooltip: 'Remove Course',
                   onPressed: () => removeCourse(index),
                   icon: const Icon(Icons.delete_outline),
-                  color: Colors.red,
+                  color: colors.error,
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-
-            TextField(
-              controller: course.name,
-              readOnly: course.linkedToEnrollment,
-              decoration: const InputDecoration(
-                labelText: 'Course Name',
-                border: OutlineInputBorder(),
+            if (_needsCourseLink(course))
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed:
+                      (_goalBusy ||
+                          _checkingGoalCourses ||
+                          enrollmentLoadError != null ||
+                          myEnrolledCourses.isEmpty)
+                      ? null
+                      : () => _pickGpaCourse(replace: course),
+                  icon: const Icon(Icons.link, size: 18),
+                  label: const Text('Link to My Courses'),
+                ),
               ),
-              onChanged: (_) => _onChanged(),
-            ),
-
-            const SizedBox(height: 12),
-
+            const SizedBox(height: 10),
             Row(
               children: [
+                if (!course.linkedToEnrollment) ...[
+                  Expanded(
+                    child: TextField(
+                      controller: course.credits,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: _gpaField('Credits'),
+                      onChanged: (_) => _onChanged(),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 Expanded(
-                  child: TextField(
-                    controller: course.credits,
-                    readOnly: course.linkedToEnrollment,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
+                  child: UniPageGuide.target(
+                    _spotlightContext,
+                    UniGuide.gpa,
+                    'grade',
+                    DropdownButtonFormField<String>(
+                      key: ValueKey(course),
+                      initialValue: course.grade,
+                      isExpanded: true,
+                      decoration: _gpaField('Predicted grade'),
+                      items: gradePoints.keys
+                          .map(
+                            (grade) => DropdownMenuItem(
+                              value: grade,
+                              child: Text(grade),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) {
+                        if (value == null) {
+                          return;
+                        }
+                        setState(() => course.grade = value);
+                        _saveNow();
+                      },
                     ),
-                    decoration: const InputDecoration(
-                      labelText: 'Credits',
-                      border: OutlineInputBorder(),
-                    ),
-                    onChanged: (_) => _onChanged(),
+                    enabled: index == 0,
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Expanded(
-                  child: DropdownButtonFormField<String>(
-                    key: ValueKey(course),
-                    initialValue: course.grade,
-                    decoration: const InputDecoration(
-                      labelText: 'Grade',
-                      border: OutlineInputBorder(),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 8,
                     ),
-                    items: gradePoints.keys.map((grade) {
-                      return DropdownMenuItem(value: grade, child: Text(grade));
-                    }).toList(),
-                    onChanged: (value) {
-                      if (value == null) return;
-
-                      setState(() {
-                        course.grade = value;
-                      });
-
-                      _saveNow();
-                    },
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: 0.09),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Grade point',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: accent, fontSize: 11),
+                        ),
+                        Text(
+                          point.toStringAsFixed(2),
+                          style: TextStyle(
+                            color: accent,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 19,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],
-            ),
-
-            const SizedBox(height: 10),
-
-            Align(
-              alignment: Alignment.centerRight,
-              child: Text(
-                'Grade Point: '
-                '${gradePoints[course.grade]!.toStringAsFixed(2)}',
-                style: const TextStyle(
-                  color: primary,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
             ),
           ],
         ),
@@ -1614,7 +2496,7 @@ class _GpaWhatIfPageState extends State<GpaWhatIfPage> {
   // TARGET CGPA RESULT
   // --------------------------------
 
-  // UX_ACHIEVABLE_TARGET_HINT_V1
+  
   double? get _safeMaximumTarget {
     final maximum = maximumCgpa;
     if (maximum == null || !maximum.isFinite) {
@@ -1702,124 +2584,120 @@ class _GpaWhatIfPageState extends State<GpaWhatIfPage> {
     );
   }
 
-  // UX_SIMPLE_CGPA_TEXT_V1
+  
   Widget targetResult() {
     final needed = requiredGpa;
     final target = targetCgpa;
     final projected = projectedCgpa;
     final maximum = maximumCgpa;
-
-    Color color;
-    IconData icon;
-    String heading;
-    String advice;
-
-    if (needed == null) {
-      color = Colors.orange;
-      icon = Icons.info_outline;
-      heading = 'Check Your Input';
-      advice =
-          'Enter a valid CGPA between 0.00 and 4.00. Check your previous CGPA and course credits.';
-    } else if (needed > 4.0 + 0.000001) {
-      color = Colors.red;
-      icon = Icons.warning_amber_rounded;
-      heading = 'Target Not Achievable';
-      advice =
-          'Your target is too high for this semester. Even with all A grades, you cannot reach this target. Choose a lower CGPA target to continue.';
-    } else if (needed <= 0) {
-      color = Colors.green;
-      icon = Icons.check_circle_outline;
-      heading = 'Target Already Secured';
-      advice =
-          'Based on your previous results, your target is already secured. Keep up your study progress.';
-    } else if (needed >= 3.5) {
-      color = Colors.orange;
-      icon = Icons.trending_up;
-      heading = 'Required GPA: ${needed.toStringAsFixed(2)}';
-      advice =
-          'You can reach this target, but you need strong grades. Spend more time on subjects that need improvement.';
-    } else {
-      color = Colors.green;
-      icon = Icons.check_circle_outline;
-      heading = 'Required GPA: ${needed.toStringAsFixed(2)}';
-      advice =
-          'You can reach this target. Try different grades to see how they affect your CGPA.';
+    final colors = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final green = isDark ? const Color(0xFF91DDB0) : const Color(0xFF187743);
+    final amber = isDark ? const Color(0xFFFFCA80) : const Color(0xFF96580D);
+    final red = isDark ? const Color(0xFFFFA6AA) : const Color(0xFFB83232);
+    if (target == null && targetCgpaController.text.trim().isEmpty) {
+      return Text(
+        'Enter a goal to see the GPA you need.',
+        style: TextStyle(color: colors.onSurfaceVariant, fontSize: 13),
+      );
     }
-
-    final achieved =
-        needed != null &&
+    final achievable = needed != null && needed <= 4.0;
+    final meets =
+        achievable &&
         projected != null &&
         target != null &&
         projected + 0.000001 >= target;
-
+    final accent = needed == null
+        ? amber
+        : !achievable
+        ? red
+        : meets
+        ? green
+        : amber;
+    final title = needed == null
+        ? 'Check your inputs'
+        : !achievable
+        ? 'Goal not reachable this semester'
+        : meets
+        ? 'Your simulated grades meet your goal'
+        : 'Your simulated grades need improvement';
+    final advice = needed == null
+        ? 'Enter valid previous results, positive credits and a goal between 0 and 4.'
+        : !achievable
+        ? 'Try a lower CGPA goal.'
+        : meets
+        ? 'If you achieve these grades, you could reach your goal. Actual results may differ.'
+        : 'Try changing your predicted grades to see what you need.';
+    Widget metric(String label, String value) => Row(
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(color: colors.onSurfaceVariant, fontSize: 13),
+          ),
+        ),
+        Text(
+          value,
+          style: TextStyle(
+            color: colors.onSurface,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ],
+    );
     return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.07),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
+        color: accent.withValues(alpha: 0.07),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: accent.withValues(alpha: 0.25)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(icon, color: color, size: 27),
-              const SizedBox(width: 10),
+              Icon(
+                meets ? Icons.check_circle_outline : Icons.info_outline,
+                color: accent,
+                size: 21,
+              ),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  heading,
-                  style: TextStyle(
-                    color: color,
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  title,
+                  style: TextStyle(color: accent, fontWeight: FontWeight.w700),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          Text(advice, style: const TextStyle(height: 1.5, fontSize: 14)),
-          if (maximum != null) ...[
-            const SizedBox(height: 14),
-            Text(
-              'Highest possible CGPA: '
-              '${maximum.toStringAsFixed(2)}',
-              style: const TextStyle(fontWeight: FontWeight.w600),
+          const SizedBox(height: 8),
+          if (needed != null) ...[
+            metric(
+              'GPA you need',
+              (needed < 0 ? 0.0 : needed).toStringAsFixed(2),
             ),
+            const SizedBox(height: 6),
           ],
-          if (projected != null && needed != null) ...[
-            const SizedBox(height: 10),
-            Text(
-              'Projected CGPA: '
-              '${projected.toStringAsFixed(2)}',
+          if (projected != null) ...[
+            metric(
+              _firstSemester ? 'Estimated GPA' : 'Estimated CGPA',
+              projected.toStringAsFixed(2),
             ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Icon(
-                  achieved ? Icons.check_circle : Icons.info_outline,
-                  color: achieved ? Colors.green : Colors.orange,
-                  size: 19,
-                ),
-                const SizedBox(width: 7),
-                Expanded(
-                  child: Text(
-                    achieved
-                        ? 'Your selected grades meet your target.'
-                        : 'Your selected grades are below your target.',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: achieved
-                          ? Colors.green.shade700
-                          : Colors.orange.shade800,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+            const SizedBox(height: 6),
           ],
+          if (maximum != null && !achievable) ...[
+            metric('Highest possible CGPA', maximum.toStringAsFixed(2)),
+            const SizedBox(height: 6),
+          ],
+          Text(
+            advice,
+            style: TextStyle(
+              color: colors.onSurfaceVariant,
+              fontSize: 13,
+              height: 1.35,
+            ),
+          ),
         ],
       ),
     );
@@ -1831,6 +2709,7 @@ class _GpaWhatIfPageState extends State<GpaWhatIfPage> {
 
   @override
   void dispose() {
+    UniPageGuide.dispose(context);
     // Capture the latest values before controllers are disposed.
     if (!_loading) {
       _saveNow();
@@ -1855,12 +2734,14 @@ class _GpaWhatIfPageState extends State<GpaWhatIfPage> {
 
   @override
   Widget build(BuildContext context) {
-    final gpa = semesterGpa;
-    final cgpa = projectedCgpa;
-
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     return Scaffold(
-      backgroundColor: background,
-      body: UniReportPageBody(title: const FittedBox(
+      backgroundColor: theme.brightness == Brightness.dark
+          ? colors.surface
+          : background,
+      body: UniReportPageBody(
+        title: const FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
           child: Text(
@@ -1869,223 +2750,261 @@ class _GpaWhatIfPageState extends State<GpaWhatIfPage> {
             softWrap: false,
             style: TextStyle(fontSize: 20),
           ),
-        ), allowBack: true, headerActions: [
+        ),
+        allowBack: true,
+        headerActions: [
           IconButton(
             tooltip: 'How to use',
             onPressed: _showInstructionDialog,
-            icon: Icon(Icons.help_outline_rounded, size: 22,
-                color: Theme.of(context).colorScheme.primary),
+            icon: Icon(
+              Icons.help_outline_rounded,
+              size: 22,
+              color: colors.primary,
+            ),
           ),
-        ], child: _loading
-          ? const UniReportSkeleton()
-          : ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
-              children: [
-                const Text(
-                  'Academic Performance Planner',
-                  style: TextStyle(
-                    fontSize: 23,
-                    fontWeight: FontWeight.bold,
-                    color: dark,
+        ],
+        child: _loading
+            ? const UniReportSkeleton()
+            : ListView(
+                // ignore: deprecated_member_use
+                cacheExtent: 5000,
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                children: [
+                  UniPageGuide.target(
+                    _spotlightContext,
+                    UniGuide.gpa,
+                    'hero',
+                    _gpaOverview(),
                   ),
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  'Calculate GPA, simulate grades and '
-                  'plan your target CGPA.',
-                  style: TextStyle(color: Color(0xFF65738B)),
-                ),
-
-                if (_saveFailed) ...[
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Unable to sync academic data. '
-                    'Please try again.',
-                    style: TextStyle(color: Colors.red),
-                  ),
-                ],
-
-                sectionTitle(
-                  'Current Semester Courses',
-                  Icons.menu_book_outlined,
-                ),
-
-                myCoursesPicker(),
-                const SizedBox(height: 14),
-
-                for (int i = 0; i < courses.length; i++) courseCard(i),
-
-                OutlinedButton.icon(
-                  onPressed: addCourse,
-                  icon: const Icon(Icons.add),
-                  label: const Text('Add Simulation Course'),
-                ),
-
-                const SizedBox(height: 8),
-
-                if (!validCourses)
-                  const Padding(
-                    padding: EdgeInsets.all(8),
-                    child: Text(
-                      'Please enter valid positive credit '
-                      'hours for every course.',
-                      style: TextStyle(color: Colors.red),
-                    ),
-                  ),
-
-                sectionTitle('Semester GPA', Icons.school_outlined),
-
-                Row(
-                  children: [
-                    Expanded(
-                      child: resultCard(
-                        'Semester GPA',
-                        gpa?.toStringAsFixed(2) ?? '--',
-                        Icons.school,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: resultCard(
-                        'Total Credits',
-                        validCourses ? totalCredits.toStringAsFixed(1) : '--',
-                        Icons.menu_book,
-                      ),
+                  if (_saveFailed) ...[
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Unable to sync academic data.',
+                            style: TextStyle(color: colors.error, fontSize: 13),
+                          ),
+                        ),
+                        if (_cloudSimulationReady)
+                          TextButton(
+                            onPressed: _saveNow,
+                            child: const Text('Retry'),
+                          ),
+                      ],
                     ),
                   ],
-                ),
-
-                sectionTitle('CGPA Projection', Icons.trending_up),
-
-                panel(
-                  child: Column(
-                    children: [
-                      _firstSemesterChoice(),
-                      if (!_firstSemester) ...[
-                        TextField(
-                          controller: previousCgpaController,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          decoration: const InputDecoration(
-                            labelText: 'Previous CGPA',
-                            border: OutlineInputBorder(),
-                          ),
-                          onChanged: (_) => _onChanged(),
+                  sectionTitle(
+                    'Semester Courses (${courses.length})',
+                    Icons.menu_book_outlined,
+                  ),
+                  UniPageGuide.target(
+                    _spotlightContext,
+                    UniGuide.gpa,
+                    'add',
+                    myCoursesPicker(),
+                  ),
+                  const SizedBox(height: 9),
+                  if (courses.isEmpty)
+                    panel(
+                      child: Text(
+                        'Add a course to start your simulation.',
+                        style: TextStyle(
+                          color: colors.onSurfaceVariant,
+                          fontSize: 13,
                         ),
-                        const SizedBox(height: 12),
-                        TextField(
-                          controller: previousCreditsController,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          decoration: const InputDecoration(
-                            labelText: 'Previously Completed Credits',
-                            border: OutlineInputBorder(),
-                          ),
-                          onChanged: (_) => _onChanged(),
-                        ),
-                      ] else
-                        _firstSemesterSummary(),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: 12),
-
-                resultCard(
-                  'Projected CGPA',
-                  cgpa?.toStringAsFixed(2) ?? '--',
-                  Icons.analytics_outlined,
-                ),
-
-                sectionTitle('Target CGPA Planning', Icons.flag_outlined),
-
-                panel(
-                  child: TextField(
-                    controller: targetCgpaController,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: const InputDecoration(
-                      labelText: 'Target CGPA',
-                      hintText: 'e.g. 3.50',
-                      border: OutlineInputBorder(),
-                    ),
-                    onChanged: (_) => _onChanged(),
-                  ),
-                ),
-
-                const SizedBox(height: 12),
-
-                targetResult(),
-                if (_appliedGoal != null)
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton.icon(
-                      onPressed: _goalBusy ? null : _reviewAppliedGoal,
-                      icon: const Icon(Icons.calculate_outlined, size: 18),
-                      label: const Text('View Goal Calculation'),
-                    ),
-                  ),
-                _achievableTargetHint(),
-                if (_appliedGoal != null) ...[
-                  const SizedBox(height: 10),
-                  _appliedGoalCard(),
-                ],
-
-                const SizedBox(height: 12),
-
-                FilledButton.icon(
-                  onPressed: (_goalBusy || !_canApplyStudyGoal)
-                      ? null
-                      : (_goalHasChanges
-                            ? applyTargetToStudyPlan
-                            : _openAppliedStudyProgress),
-                  icon: Icon(
-                    _appliedGoal == null
-                        ? Icons.flag_outlined
-                        : Icons.arrow_forward_rounded,
-                  ),
-                  label: Text(
-                    _goalBusy
-                        ? 'Processing...'
-                        : (_appliedGoal == null
-                              ? 'Preview & Apply Target'
-                              : (_goalHasChanges
-                                    ? 'Preview & Update Target'
-                                    : 'View Study Progress')),
-                  ),
-                ),
-                if (_appliedGoal != null)
-                  Wrap(
-                    alignment: WrapAlignment.center,
-                    children: [
-                      TextButton(
-                        onPressed: _goalBusy ? null : clearAppliedStudyGoal,
-                        child: const Text('Reset Target'),
                       ),
-                    ],
+                    )
+                  else
+                    for (int i = 0; i < courses.length; i++) courseCard(i),
+                  OutlinedButton.icon(
+                    onPressed: addCourse,
+                    icon: const Icon(Icons.add),
+                    label: const Text('Add Simulation Course'),
                   ),
-
-                const SizedBox(height: 22),
-
-                const Text(
-                  'Note: These are simulations using the '
-                  'configured 4.00 grade-point scale. '
-                  'Results are not official academic records. '
-                  'The scale and credit treatment must be '
-                  'verified against the university policy.',
-                  style: TextStyle(
-                    color: Color(0xFF65738B),
-                    fontSize: 12,
-                    height: 1.5,
+                  if (courses.isNotEmpty && !validCourses)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        'Enter valid positive credit hours for every course.',
+                        style: TextStyle(color: colors.error, fontSize: 13),
+                      ),
+                    ),
+                  if (courses.isNotEmpty)
+                    Text(
+                      'Estimates use only the selected courses. Include all your current semester courses for a full estimate.',
+                      style: TextStyle(
+                        color: colors.onSurfaceVariant,
+                        fontSize: 12,
+                      ),
+                    ),
+                  sectionTitle('Previous Results', Icons.trending_up),
+                  panel(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        UniPageGuide.target(
+                          _spotlightContext,
+                          UniGuide.gpa,
+                          'history',
+                          _firstSemesterChoice(),
+                        ),
+                        if (!_firstSemester) ...[
+                          const SizedBox(height: 6),
+                          LayoutBuilder(
+                            builder: (context, constraints) {
+                              final cgpa = TextField(
+                                controller: previousCgpaController,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                      decimal: true,
+                                    ),
+                                decoration: _gpaField('Previous CGPA').copyWith(
+                                  errorText: _cgpaInputError(
+                                    previousCgpaController,
+                                  ),
+                                  errorMaxLines: 2,
+                                ),
+                                onChanged: (_) => _onChanged(),
+                              );
+                              final credits = TextField(
+                                controller: previousCreditsController,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                      decimal: true,
+                                    ),
+                                decoration: _gpaField('Completed credits')
+                                    .copyWith(
+                                      errorText: _previousCreditsError,
+                                      errorMaxLines: 2,
+                                    ),
+                                onChanged: (_) => _onChanged(),
+                              );
+                              if (constraints.maxWidth < 255 ||
+                                  MediaQuery.textScalerOf(context).scale(1) >
+                                      1.3) {
+                                return Column(
+                                  children: [
+                                    cgpa,
+                                    const SizedBox(height: 10),
+                                    credits,
+                                  ],
+                                );
+                              }
+                              return Row(
+                                children: [
+                                  Expanded(child: cgpa),
+                                  const SizedBox(width: 10),
+                                  Expanded(child: credits),
+                                ],
+                              );
+                            },
+                          ),
+                        ] else
+                          _firstSemesterSummary(),
+                      ],
+                    ),
                   ),
-                ),
-
-                const SizedBox(height: 35),
-              ],
-            )),
+                  sectionTitle('Set Your CGPA Goal', Icons.flag_outlined),
+                  panel(
+                    child: UniPageGuide.target(
+                      _spotlightContext,
+                      UniGuide.gpa,
+                      'goal',
+                      TextField(
+                        controller: targetCgpaController,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: _gpaField('Target CGPA', hint: 'e.g. 3.50')
+                            .copyWith(
+                              errorText: _cgpaInputError(targetCgpaController),
+                              errorMaxLines: 2,
+                            ),
+                        onChanged: (_) => _onChanged(),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  _goalValidationNotice(),
+                  targetResult(),
+                  if (_appliedGoal != null)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        onPressed: (_goalBusy || _checkingGoalCourses)
+                            ? null
+                            : _reviewAppliedGoal,
+                        icon: const Icon(Icons.calculate_outlined, size: 18),
+                        label: Text(
+                          _goalHasChanges
+                              ? 'View saved goal'
+                              : 'View goal calculation',
+                        ),
+                      ),
+                    ),
+                  _achievableTargetHint(),
+                  if (_appliedGoal != null) ...[
+                    const SizedBox(height: 8),
+                    _appliedGoalCard(),
+                  ],
+                  const SizedBox(height: 10),
+                  UniPageGuide.target(
+                    _spotlightContext,
+                    UniGuide.gpa,
+                    'apply',
+                    FilledButton.icon(
+                      onPressed:
+                          (_goalBusy ||
+                              _checkingGoalCourses ||
+                              (_linkedInputsCurrent && !_canApplyStudyGoal))
+                          ? null
+                          : _checkAndApplyGoal,
+                      icon: Icon(
+                        _appliedGoal == null
+                            ? Icons.flag_outlined
+                            : Icons.arrow_forward_rounded,
+                      ),
+                      label: Text(
+                        _checkingGoalCourses
+                            ? 'Checking courses...'
+                            : !_linkedInputsCurrent
+                            ? 'Refresh & Check Courses'
+                            : _goalBusy
+                            ? 'Processing...'
+                            : (_appliedGoal == null
+                                  ? 'Preview & Apply Target'
+                                  : (_goalHasChanges
+                                        ? 'Preview & Apply New Goal'
+                                        : 'View Study Progress')),
+                      ),
+                    ),
+                  ),
+                  if (_appliedGoal != null)
+                    Center(
+                      child: TextButton(
+                        onPressed: (_goalBusy || _checkingGoalCourses)
+                            ? null
+                            : clearAppliedStudyGoal,
+                        child: Text(
+                          'Reset Target',
+                          style: TextStyle(color: colors.error),
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Note: These are simulations using the configured 4.00 grade-point scale. Results are not official academic records. The scale and credit treatment must be verified against the university policy.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                      height: 1.4,
+                    ),
+                  ),
+                ],
+              ),
+      ),
     );
   }
 }

@@ -227,9 +227,33 @@ def get_week(
             .execute()
         )
 
+        # keep history, annotate replaced slots.
+        rows = sessions.data or []
+        missed_ids = [
+            row["SessionID"] for row in rows
+            if row.get("Status") == "Missed"
+        ]
+        replaced_ids = set()
+        # RLS remains enforced by the authenticated client. Look across weeks.
+        for offset in range(0, len(missed_ids), 100):
+            replacements = (
+                client.table("StudySession")
+                .select("RescheduledFromID")
+                .in_("RescheduledFromID", missed_ids[offset:offset + 100])
+                .execute()
+            ).data or []
+            replaced_ids.update(
+                str(row["RescheduledFromID"]) for row in replacements
+                if row.get("RescheduledFromID") is not None
+            )
         return {
             "Timetable": timetable,
-            "Sessions": sessions.data or [],
+            "Sessions": [
+                {**row, "HasRecoveryReplacement": (
+                    row.get("Status") == "Missed"
+                    and str(row["SessionID"]) in replaced_ids
+                )} for row in rows
+            ],
         }
 
     except APIError:

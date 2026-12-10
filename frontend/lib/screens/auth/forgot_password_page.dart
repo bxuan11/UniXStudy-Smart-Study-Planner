@@ -18,7 +18,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage>
 
   bool _isLoading = false;
 
-  // UNIXSTUDY_BREATHING_SEND_V1
+  
   late final AnimationController _breathController;
   late final AnimationController _arrowController;
 
@@ -47,9 +47,9 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage>
     super.dispose();
   }
 
-  // UNIXSTUDY_BOUNCY_POPUP_V1
+  
 
-  // UNIXSTUDY_RATE_LIMIT_COUNTDOWN_V2
+  
   Future<void> _showBouncyPopup({
     required bool success,
     required String title,
@@ -230,7 +230,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage>
                           ),
                         ),
                       ),
-                      // UNIXSTUDY_POPUP_CLOSE_X_V1
+                      
                       Positioned(
                         top: 10,
                         right: 10,
@@ -323,7 +323,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage>
     }
   }
 
-  // UNIXSTUDY_FORGOT_UI_V1
+  
 
   Future<void> _animateSend() async {
     if (_isLoading || _isArrowFlying) return;

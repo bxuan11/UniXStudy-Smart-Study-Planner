@@ -1,17 +1,20 @@
-// UX_REPORT_UI_V2
+
+
+
+import '../../widgets/uni_page_guide.dart';
+
 import '../../theme/report_ui.dart';
-// UX_GOAL_PROGRESS_NAV_V1
+
 import '../../services/enrollment_service.dart';
 import '../../services/fast_api_cache.dart';
 import '../../services/scores_service.dart';
 import '../../services/exam_service.dart';
 import '../../widgets/app_popup.dart';
+import '../../services/auth_service.dart';
 import 'dart:async';
 
 import '../../theme/app_colors.dart';
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
 import '../../services/study_timetable_service.dart';
 import 'smart_plan_options_page.dart';
 import '../academic/gpa_what_if_page.dart';
@@ -37,12 +40,14 @@ class StudyPlannerPage extends StatefulWidget {
 }
 
 class _StudyPlannerPageState extends State<StudyPlannerPage> {
+  BuildContext get _spotlightContext => context;
+
   static const primary = Color(0xFF3157C7);
   static const firstHour = 8;
   static const lastHour = 22;
-  // TIMETABLE_UX_FIX_V2
+  
 
-  // WEEK_2D_ZOOM_V1
+  
   double get hourHeight {
     if (view == TimetableView.week) {
       return 22.0 + (68.0 * _weekZoom);
@@ -52,12 +57,10 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
 
   static const dayWidth = 116.0;
 
-  static const _tutorialKey = 'unixstudy_timetable_tutorial_seen_v1';
-
   static const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-  // WEEK_OVERVIEW_V1
-  // HORIZONTAL_WEEK_ZOOM_V1
+  
+  
   double _weekZoom = 0.45;
 
   int get _overviewDay => selectedDate.weekday - 1;
@@ -68,6 +71,8 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
 
   bool loading = true;
   bool generating = false;
+  
+  bool _generateOptionsOpen = false;
   Set<int>? _selectedPlanningCourseIds;
   bool saving = false;
   bool isPreview = false;
@@ -81,22 +86,8 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
 
   final Map<int, FocusProgress> focusProgress = {};
 
-  bool sessionExpired(Map<String, dynamic> session) {
-    final date = DateTime.tryParse(session['ScheduledDate']?.toString() ?? '');
-
-    if (date == null) return false;
-
-    final end = minutes(session['EndTime']);
-    if (end <= 0) return false;
-
-    final endDateTime = DateTime(
-      date.year,
-      date.month,
-      date.day,
-    ).add(Duration(minutes: end));
-
-    return !DateTime.now().isBefore(endDateTime);
-  }
+  
+  bool sessionExpired(Map<String, dynamic> session) => focusAfterEnd(session);
 
   Future<void> syncOverdueMissedSessions() async {
     final now = DateTime.now();
@@ -119,24 +110,15 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
       // A partially studied session still expires at its end time.
       // Keep the saved study seconds for historical reporting.
 
-      final date = DateTime.tryParse(
-        session['ScheduledDate']?.toString() ?? '',
-      );
+      final deadline = focusEntryDeadline(session);
+      if (deadline == null || now.isBefore(deadline)) continue;
 
-      if (date == null) continue;
-
-      final endMinutes = minutes(session['EndTime']);
-
-      if (endMinutes <= 0) continue;
-
-      final scheduledEnd = DateTime(
-        date.year,
-        date.month,
-        date.day,
-      ).add(Duration(minutes: endMinutes));
-
-      // Before the end time, the session remains Planned.
-      if (now.isBefore(scheduledEnd)) continue;
+      // Do not turn a fully studied session into Missed while its completion
+      // confirmation is still being synchronised.
+      final target = sessionDuration(session) * 60;
+      final remote = int.tryParse('${session['StudiedSeconds']}') ?? 0;
+      final saved = focusProgress[id]?.studiedSeconds ?? 0;
+      if (target > 0 && (remote >= target || saved >= target)) continue;
 
       try {
         await StudyTimetableService.updateSessionStatus(
@@ -185,7 +167,16 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
     if (!mounted) return;
 
     setState(() {
-      focusProgress.addAll(updates);
+      for (final entry in updates.entries) {
+        final previous = focusProgress[entry.key];
+        final next = entry.value;
+        focusProgress[entry.key] = FocusProgress(
+          started: previous?.started == true || next.started,
+          studiedSeconds: (previous?.studiedSeconds ?? 0) > next.studiedSeconds
+              ? previous!.studiedSeconds
+              : next.studiedSeconds,
+        );
+      }
     });
 
     await syncOverdueMissedSessions();
@@ -273,125 +264,17 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
   // =========================================================
 
   Future<void> _showTutorialIfFirstTime() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-
-      if (!mounted) return;
-
-      final seen = prefs.getBool(_tutorialKey) ?? false;
-
-      if (!seen) {
-        await _showTimetableTutorial(firstTime: true);
-      }
-    } catch (e) {
-      debugPrint('Tutorial preference error: $e');
+    if (!mounted) {
+      return;
     }
+    await UniPageGuide.first(context, UniGuide.timetable);
   }
 
-  Future<void> _showTimetableTutorial({bool firstTime = false}) async {
-    if (!mounted) return;
-
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: !firstTime,
-      builder: (dialogContext) {
-        return PopScope(
-          canPop: !firstTime,
-          child: AlertDialog(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(18),
-            ),
-            title: Row(
-              children: [
-                Icon(
-                  Icons.touch_app_outlined,
-                  color: Theme.of(context).colorScheme.primary,
-                  size: 28,
-                ),
-                SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Timetable Quick Guide',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                  ),
-                ),
-              ],
-            ),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _TutorialStep(
-                    number: '1',
-                    title: 'Generate',
-                    description: 'Create your automatic study plan.',
-                    icon: Icons.auto_awesome,
-                  ),
-                  SizedBox(height: 12),
-                  _TutorialStep(
-                    number: '2',
-                    title: 'Move or Edit',
-                    description: 'Drag or tap a session to change its time.',
-                    icon: Icons.edit_calendar_outlined,
-                  ),
-                  SizedBox(height: 12),
-                  _TutorialStep(
-                    number: '3',
-                    title: 'Focus',
-                    description: 'Study on time and track your progress.',
-                    icon: Icons.timer_outlined,
-                  ),
-                  SizedBox(height: 12),
-                  _TutorialStep(
-                    number: '4',
-                    title: 'Reschedule',
-                    description: 'Find another time for a missed session.',
-                    icon: Icons.event_repeat,
-                  ),
-                  SizedBox(height: 12),
-                  _TutorialStep(
-                    number: '5',
-                    title: 'Session Status',
-                    description:
-                        'Planned, Rescheduled, Processing, '
-                        'Missed and Completed.',
-                    icon: Icons.check_circle_outline,
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Theme.of(context).colorScheme.primary,
-                    foregroundColor: Theme.of(context).colorScheme.onPrimary,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                  ),
-                  onPressed: () async {
-                    if (firstTime) {
-                      try {
-                        final prefs = await SharedPreferences.getInstance();
-                        await prefs.setBool(_tutorialKey, true);
-                      } catch (e) {
-                        debugPrint('Tutorial save error: $e');
-                      }
-                    }
-
-                    if (dialogContext.mounted) {
-                      Navigator.pop(dialogContext);
-                    }
-                  },
-                  child: Text('Got It!'),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
+  Future<void> _showTimetableTutorial() async {
+    if (!mounted) {
+      return;
+    }
+    await UniPageGuide.show(context, UniGuide.timetable);
   }
 
   // =========================================================
@@ -627,8 +510,11 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
         .toList();
   }
 
+  int _uxAssessmentRequestVersion = 0;
+
   Future<void> loadAutomaticAssessment() async {
     if (!mounted) return;
+    final requestVersion = ++_uxAssessmentRequestVersion;
 
     setState(() {
       assessmentLoading = true;
@@ -640,7 +526,7 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
         const Duration(seconds: 20),
       );
 
-      if (!mounted) return;
+      if (!mounted || requestVersion != _uxAssessmentRequestVersion) return;
 
       final mapped = <int, Map<String, dynamic>>{};
 
@@ -660,7 +546,7 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
         assessmentLoading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || requestVersion != _uxAssessmentRequestVersion) return;
 
       setState(() {
         assessmentError = e.toString();
@@ -760,72 +646,433 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
     return value?.toString() ?? 'N/A';
   }
 
-  // UX_GOAL_PROCESS_V1
+  
   Map<String, dynamic>? _plannerAppliedGoal;
 
-  // UX_COMPACT_PLANNER_GOAL_V2
-  Widget _plannerGoalCard() {
-    final goal = _plannerAppliedGoal;
-    if (goal == null || recommendationError != null) {
-      return const SizedBox.shrink();
-    }
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        child: Row(
-          children: [
-            Icon(
-              Icons.flag_outlined,
-              color: Theme.of(context).colorScheme.primary,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'CGPA Study Goal: ${goal['target_cgpa']}',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const Text(
-                    'View or change your saved CGPA goal.',
-                    style: TextStyle(fontSize: 11, height: 1.25),
-                  ),
-                ],
-              ),
-            ),
-            IconButton(
-              visualDensity: VisualDensity.compact,
-              padding: const EdgeInsets.all(6),
-              constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-              tooltip: 'View goal details',
-              icon: const Icon(Icons.chevron_right),
-              onPressed: () async {
-                await Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(
-                    builder: (_) => const GpaWhatIfPage(),
-                  ),
-                );
-                if (!mounted) return;
-                await loadStudyRecommendations();
-              },
-            ),
-          ],
-        ),
+  
+  
+  String _weeklyTargetTime(int mins) {
+    final h = mins ~/ 60;
+    final m = mins % 60;
+    return h == 0
+        ? '$m min'
+        : m == 0
+        ? '$h hr'
+        : '$h hr $m min';
+  }
+
+  
+  Widget _weeklyTargetsAction() {
+    return IconButton(
+      tooltip: isPreview
+          ? 'Weekly Study Targets (saved timetable only)'
+          : 'Weekly Study Targets',
+      icon: Icon(
+        Icons.track_changes_outlined,
+        size: 22,
+        color: isPreview
+            ? Theme.of(context).disabledColor
+            : Theme.of(context).colorScheme.primary,
       ),
+      onPressed: isPreview || loading ? null : _openWeeklyTargets,
+      padding: const EdgeInsets.all(8),
+      constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
     );
   }
 
+  Future<
+    List<({String name, int? target, int covered, int studied, bool unknown})>
+  >
+  _weeklyTargetRows(DateTime week) async {
+    FastApiCache.clear();
+    final goal = await StudyTimetableService.readAppliedGoal();
+    final values = await Future.wait<dynamic>([
+      StudyTimetableService.myPlanningCourses(),
+      StudyTimetableService.automaticAssessment(),
+      StudyTimetableService.recommendationPreview(goal),
+      EnrollmentService.request(
+        'GET',
+        '/session-progress/history',
+        query: {
+          'start_date': dateKey(week),
+          'end_date': dateKey(week.add(const Duration(days: 6))),
+        },
+      ),
+    ]).timeout(const Duration(seconds: 25));
+    final enrolments = values[0] as List<Map<String, dynamic>>;
+    final assessments = values[1] as List<Map<String, dynamic>>;
+    final recommendations = StudyTimetableService.recommendationRows(
+      values[2] as Map<String, dynamic>,
+    );
+    final history = values[3];
+    if (history is! Map || history['Sessions'] is! List) {
+      throw const FormatException('Invalid study history');
+    }
+    final byId = {for (final row in assessments) courseId(row): row};
+    final recById = {
+      for (final row in recommendations)
+        if (row['Status'] == 'Ready') courseId(row): row,
+    };
+    final covered = <int, int>{};
+    final studied = <int, int>{};
+    final unknown = <int>{};
+    final seen = <String>{};
+    for (final row in decodeSessions(history['Sessions'])) {
+      final sid = row['SessionID']?.toString();
+      if (sid == null || !seen.add(sid)) {
+        continue;
+      }
+      final day = DateTime.tryParse(row['ScheduledDate']?.toString() ?? '');
+      if (day == null || dateKey(mondayOf(day)) != dateKey(week)) {
+        continue;
+      }
+      final id = courseId(row);
+      final duration = sessionDuration(row);
+      if (id <= 0 || duration <= 0) {
+        continue;
+      }
+      final status = row['Status'];
+      final seconds = double.tryParse(row['StudiedSeconds']?.toString() ?? '');
+      final valid = seconds != null && seconds.isFinite;
+      final actual = seconds == null || !seconds.isFinite
+          ? 0
+          : seconds.clamp(0, duration * 60).toInt();
+      studied[id] = (studied[id] ?? 0) + actual;
+      if (!valid && (status == 'Completed' || status == 'Missed')) {
+        unknown.add(id);
+      }
+      int count = 0;
+      // Match the saved-hours accounting in generate_timetable_preview.
+      if (status == 'Planned' || status == 'Rescheduled') {
+        count = duration;
+      } else if (status == 'Completed' || status == 'Missed') {
+        count = valid
+            ? (actual / 60).ceil()
+            : status == 'Completed'
+            ? duration
+            : 0;
+      }
+      covered[id] = (covered[id] ?? 0) + count;
+    }
+    final now = DateTime.now().toUtc().add(const Duration(hours: 8));
+    final today = dateKey(now);
+    final result =
+        <
+          ({String name, int? target, int covered, int studied, bool unknown})
+        >[];
+    for (final row in enrolments) {
+      final id = courseId(row);
+      if (id <= 0) {
+        continue;
+      }
+      final a = byId[id] ?? <String, dynamic>{};
+      final recommendation = recById[id] ?? <String, dynamic>{};
+      final nested = row['Course'];
+      final rawName =
+          (nested is Map ? nested['CourseName'] : row['CourseName']) ??
+          a['CourseName'];
+      final name = rawName?.toString().trim() ?? '';
+      final code =
+          (nested is Map ? nested['CourseCode'] : row['CourseCode'])
+              ?.toString()
+              .trim() ??
+          '';
+      final safeName =
+          name.isEmpty ||
+              name.toLowerCase() == 'null' ||
+              name.toLowerCase() == code.toLowerCase()
+          ? 'Course name unavailable'
+          : name;
+      final initial = a['PlanningMode'] == 'Initial';
+      final ready = a['AssessmentStatus'] == 'Ready';
+      final exam = a['ExamDate']?.toString() ?? '';
+      final examDate = DateTime.tryParse(exam);
+      final eligible =
+          (initial && exam.isEmpty) ||
+          ((initial || ready) &&
+              examDate != null &&
+              dateKey(examDate).compareTo(today) > 0);
+      final rawHours = initial
+          ? a['PlanningHours']
+          : (recommendation['SuggestedStudyHours'] ?? a['RecommendedHours']);
+      final hours = double.tryParse(rawHours?.toString() ?? '');
+      final target = eligible && hours != null && hours.isFinite && hours >= 0
+          ? (hours * 60).round()
+          : null;
+      result.add((
+        name: safeName,
+        target: target,
+        covered: covered[id] ?? 0,
+        studied: (studied[id] ?? 0) ~/ 60,
+        unknown: unknown.contains(id),
+      ));
+    }
+    result.sort((a, b) {
+      int rank(int? t, int c) => t == null
+          ? 2
+          : c < t
+          ? 0
+          : 1;
+      final order = rank(
+        a.target,
+        a.covered,
+      ).compareTo(rank(b.target, b.covered));
+      return order != 0
+          ? order
+          : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+    return result;
+  }
+
+  void _openWeeklyTargets() {
+    final week = weekStart;
+    final future = _weeklyTargetRows(week);
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (ctx) {
+        final scheme = Theme.of(ctx).colorScheme;
+        final dark = Theme.of(ctx).brightness == Brightness.dark;
+        final green = dark ? const Color(0xFF8BDBAE) : const Color(0xFF187743);
+        final orange = dark ? const Color(0xFFFFCB82) : const Color(0xFF945B0F);
+        return SizedBox(
+          height: MediaQuery.sizeOf(ctx).height * .72,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Weekly Study Targets',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Close',
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
+                Text(
+                  '${dateKey(week)} – ${dateKey(week.add(const Duration(days: 6)))}',
+                  style: TextStyle(
+                    color: scheme.onSurfaceVariant,
+                    fontSize: 12,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Current targets compared with saved sessions for this week. Covered time includes scheduled study and recorded time from ended sessions. It is not the same as time studied.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.4,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Expanded(
+                  child: FutureBuilder(
+                    future: future,
+                    builder: (context, snapshot) {
+                      if (snapshot.connectionState != ConnectionState.done) {
+                        return const Center(child: CircularProgressIndicator());
+                      }
+                      if (snapshot.hasError || !snapshot.hasData) {
+                        return const Center(
+                          child: Text(
+                            'Unable to verify targets. Close and reopen to retry.',
+                            textAlign: TextAlign.center,
+                          ),
+                        );
+                      }
+                      final rows = snapshot.data!;
+                      if (rows.isEmpty) {
+                        return const Center(
+                          child: Text('No enrolled courses found.'),
+                        );
+                      }
+                      final needs = rows
+                          .where(
+                            (r) => r.target != null && r.covered < r.target!,
+                          )
+                          .length;
+                      final met = rows
+                          .where(
+                            (r) => r.target != null && r.covered >= r.target!,
+                          )
+                          .length;
+                      return ListView(
+                        children: [
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 5,
+                            children: [
+                              Text(
+                                '$needs need more time',
+                                style: TextStyle(
+                                  color: orange,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              Text(
+                                '$met covered',
+                                style: TextStyle(
+                                  color: green,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              if (rows.length > needs + met)
+                                Text(
+                                  '${rows.length - needs - met} unavailable',
+                                  style: TextStyle(
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          for (final r in rows) ...[
+                            Builder(
+                              builder: (_) {
+                                final target = r.target;
+                                final left = target == null
+                                    ? null
+                                    : (target - r.covered)
+                                          .clamp(0, target)
+                                          .toInt();
+                                final accent = left == null
+                                    ? scheme.onSurfaceVariant
+                                    : left > 0
+                                    ? orange
+                                    : green;
+                                return Card(
+                                  margin: const EdgeInsets.only(bottom: 9),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(13),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          r.name,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 15,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          left == null
+                                              ? 'Target unavailable'
+                                              : left == 0
+                                              ? 'Target covered'
+                                              : '${_weeklyTargetTime(left)} more to schedule',
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w700,
+                                            color: accent,
+                                          ),
+                                        ),
+                                        if (target != null) ...[
+                                          const SizedBox(height: 8),
+                                          LinearProgressIndicator(
+                                            value: target == 0
+                                                ? 1.0
+                                                : (r.covered / target)
+                                                      .clamp(0.0, 1.0)
+                                                      .toDouble(),
+                                            color: accent,
+                                            backgroundColor:
+                                                scheme.surfaceContainerHighest,
+                                            borderRadius: BorderRadius.circular(
+                                              6,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 7),
+                                          Text(
+                                            'Covered: ${_weeklyTargetTime(r.covered)} / ${_weeklyTargetTime(target)}',
+                                            style: TextStyle(
+                                              color: scheme.onSurfaceVariant,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ],
+                                        Text(
+                                          'Recorded study: ${_weeklyTargetTime(r.studied)}${r.unknown ? ' · some history unavailable' : ''}',
+                                          style: TextStyle(
+                                            color: scheme.onSurfaceVariant,
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ],
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _plannerGoalAction() {
+    final goal = _plannerAppliedGoal;
+    return IconButton(
+      tooltip: goal == null
+          ? 'CGPA Study Goal'
+          : 'CGPA Study Goal: ${goal['target_cgpa']}',
+      icon: Icon(
+        Icons.flag_outlined,
+        size: 22,
+        color: Theme.of(context).colorScheme.primary,
+      ),
+      padding: const EdgeInsets.all(8),
+      constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+      onPressed: loading
+          ? null
+          : () async {
+              await Navigator.push(
+                context,
+                MaterialPageRoute<void>(builder: (_) => const GpaWhatIfPage()),
+              );
+              if (!mounted) return;
+              await loadStudyRecommendations();
+            },
+    );
+  }
+
+  int _uxRecommendationRequestVersion = 0;
+
   Future<void> loadStudyRecommendations() async {
+    if (!mounted) return;
+    final requestVersion = ++_uxRecommendationRequestVersion;
     try {
       final goal = await StudyTimetableService.readAppliedGoal();
+      if (!mounted || requestVersion != _uxRecommendationRequestVersion) return;
       final response = await StudyTimetableService.recommendationPreview(
         goal,
       ).timeout(const Duration(seconds: 20));
       final result = StudyTimetableService.recommendationRows(response);
 
-      if (!mounted) return;
+      if (!mounted || requestVersion != _uxRecommendationRequestVersion) return;
 
       setState(() {
         studyRecommendations = result;
@@ -833,7 +1080,7 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
         recommendationError = null;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || requestVersion != _uxRecommendationRequestVersion) return;
 
       setState(() {
         recommendationError = e.toString();
@@ -880,7 +1127,7 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
     }
   }
 
-  // FOCUS_TIME_LOCK_V1
+  
   DateTime? focusScheduleTime(Map<String, dynamic> session, String field) {
     final date = session['ScheduledDate']?.toString();
     final clock = session[field]?.toString();
@@ -895,9 +1142,23 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
     return start == null || DateTime.now().isBefore(start);
   }
 
-  bool focusAfterEnd(Map<String, dynamic> session) {
+  // The displayed end minute is inclusive for entry, not extra study credit.
+  DateTime? focusEntryDeadline(Map<String, dynamic> session) {
     final end = focusScheduleTime(session, 'EndTime');
-    return end == null || !DateTime.now().isBefore(end);
+    if (end == null) return null;
+    final minute = end.subtract(
+      Duration(
+        seconds: end.second,
+        milliseconds: end.millisecond,
+        microseconds: end.microsecond,
+      ),
+    );
+    return minute.add(const Duration(minutes: 1));
+  }
+
+  bool focusAfterEnd(Map<String, dynamic> session) {
+    final deadline = focusEntryDeadline(session);
+    return deadline == null || !DateTime.now().isBefore(deadline);
   }
 
   Future<void> openFocusSession(Map<String, dynamic> session) async {
@@ -953,6 +1214,7 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
           sessionId: sessionId,
           courseName: recoveryCourseName(session),
           durationMinutes: duration,
+          entryDeadline: focusEntryDeadline(session),
         ),
       ),
     );
@@ -1216,7 +1478,7 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
     return smartPlanOptions?.freeSlots ?? [];
   }
 
-  // UX_PLANNER_EXTRA_FUNCTIONS_V1
+  
 
   Future<Set<int>?> selectPlanningCourses() async {
     final eligible = courses.where((course) {
@@ -1526,22 +1788,9 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
                         runSpacing: 7,
 
                         children: [
-                          for (final value in [
-                            if (const bool.fromEnvironment('dart.vm.product') ==
-                                    false &&
-                                const bool.fromEnvironment('dart.vm.profile') ==
-                                    false)
-                              1,
-                            30,
-                            45,
-                            60,
-                            90,
-                            120,
-                          ])
+                          for (final value in [30, 45, 60, 90, 120])
                             ChoiceChip(
-                              label: Text(
-                                value == 1 ? '1 min (Test)' : '$value min',
-                              ),
+                              label: Text('$value min'),
                               selected: duration == value,
                               onSelected: (_) {
                                 update(() => duration = value);
@@ -1716,6 +1965,263 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
   // AUTO ADJUST ALL - CURRENT PERIOD
   // ========================================
 
+  
+  Future<List<Map<String, dynamic>>?> _previewAndConfirmRecovery(
+    List<Map<String, dynamic>> originals,
+  ) async {
+    if (!mounted || saving || isPreview) return null;
+    List<Map<String, dynamic>> proposals;
+    setState(() => saving = true);
+    try {
+      final response = await EnrollmentService.request(
+        'POST',
+        '/study-recovery/preview',
+        body: {
+          'session_ids': originals
+              .map((row) => int.parse('${row['SessionID']}'))
+              .toList(),
+        },
+      );
+      proposals = decodeSessions(response['Proposals']);
+    } catch (e) {
+      if (mounted) message('Unable to preview recovery: $e');
+      return null;
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+    if (!mounted) return null;
+    final selectable = proposals.where((p) => p['suggestion'] is Map).toList();
+    final selected = selectable
+        .map((p) => '${p['original']['SessionID']}')
+        .toSet();
+    final confirmed = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, update) {
+          final colors = Theme.of(context).colorScheme;
+          return FractionallySizedBox(
+            heightFactor: .88,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Confirm Auto Adjust',
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.pop(sheetContext, false),
+                        icon: const Icon(Icons.close),
+                      ),
+                    ],
+                  ),
+                  const Text(
+                    'Review the suggested times. Only selected sessions will be rescheduled.',
+                  ),
+                  const SizedBox(height: 8),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      'Select All (${selected.length}/${selectable.length})',
+                    ),
+                    value:
+                        selectable.isNotEmpty &&
+                        selected.length == selectable.length,
+                    onChanged: selectable.isEmpty
+                        ? null
+                        : (value) => update(() {
+                            selected.clear();
+                            if (value == true) {
+                              selected.addAll(
+                                selectable.map(
+                                  (p) => '${p['original']['SessionID']}',
+                                ),
+                              );
+                            }
+                          }),
+                  ),
+                  Expanded(
+                    child: ListView.separated(
+                      itemCount: proposals.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                      itemBuilder: (context, index) {
+                        final p = proposals[index];
+                        final original = Map<String, dynamic>.from(
+                          p['original'] as Map,
+                        );
+                        final raw = p['suggestion'];
+                        final next = raw is Map
+                            ? Map<String, dynamic>.from(raw)
+                            : null;
+                        final id = '${original['SessionID']}';
+                        return Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Checkbox(
+                                      value: selected.contains(id),
+                                      onChanged: next == null
+                                          ? null
+                                          : (value) => update(() {
+                                              if (value == true) {
+                                                selected.add(id);
+                                              } else {
+                                                selected.remove(id);
+                                              }
+                                            }),
+                                    ),
+                                    Expanded(
+                                      child: Text(
+                                        recoveryCourseName(original),
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                Text(
+                                  'Original session',
+                                  style: TextStyle(color: colors.error),
+                                ),
+                                Text(recoverySlotText(original)),
+                                if (next != null) ...[
+                                  const SizedBox(height: 8),
+                                  Icon(
+                                    Icons.arrow_downward_rounded,
+                                    color: colors.primary,
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Container(
+                                    width: double.infinity,
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: colors.primaryContainer,
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Suggested new session',
+                                          style: TextStyle(
+                                            color: colors.onPrimaryContainer,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                        Text(
+                                          recoverySlotText(next),
+                                          style: TextStyle(
+                                            color: colors.onPrimaryContainer,
+                                          ),
+                                        ),
+                                        Text(
+                                          '${next['RemainingMinutes']} min remaining · ${next['RiskLevel']} risk',
+                                          style: TextStyle(
+                                            color: colors.onPrimaryContainer,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ] else ...[
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    '${p['message'] ?? 'No suitable time found.'}',
+                                    style: TextStyle(color: colors.error),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Exam deadlines, breaks and weekly study limits are checked.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () => Navigator.pop(sheetContext, false),
+                          child: const Text('Cancel'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: selected.isEmpty
+                              ? null
+                              : () => Navigator.pop(sheetContext, true),
+                          child: Text('Confirm (${selected.length})'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    if (!mounted || confirmed != true || selected.isEmpty) return null;
+    setState(() => saving = true);
+    try {
+      final response = await EnrollmentService.request(
+        'POST',
+        '/study-recovery/confirm',
+        body: {
+          'selections': selectable
+              .where((p) => selected.contains('${p['original']['SessionID']}'))
+              .map((p) {
+                final original = p['original'] as Map;
+                final next = p['suggestion'] as Map;
+                return {
+                  'session_id': original['SessionID'],
+                  'scheduled_date': next['ScheduledDate'],
+                  'start_time': next['StartTime'],
+                  'end_time': next['EndTime'],
+                  'studied_seconds': original['StudiedSeconds'],
+                };
+              })
+              .toList(),
+        },
+      );
+      return decodeSessions(response['Results']);
+    } catch (e) {
+      if (mounted) message('Unable to confirm recovery. Refresh and retry: $e');
+      return null;
+    } finally {
+      FastApiCache.clear();
+      if (mounted) {
+        await loadSavedPeriod();
+      }
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
   Future<void> autoAdjustAllMissed() async {
     if (saving || generating || isPreview) return;
 
@@ -1768,171 +2274,8 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
       );
       return;
     }
-    final eligible = missed
-        .where(
-          (row) =>
-              row['Eligible'] == true ||
-              row['RequiresHistoryConfirmation'] == true,
-        )
-        .toList();
-
-    final selected = eligible.map((row) => row['SessionID'].toString()).toSet();
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-
-      builder: (dialogContext) {
-        return StatefulBuilder(
-          builder: (context, update) {
-            return AlertDialog(
-              title: const Text('Auto Adjust All'),
-
-              content: SizedBox(
-                width: 340,
-
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '${missed.length} missed | ${eligible.length} selectable',
-                      ),
-                      Text('${dateKey(scopeStart)} – ${dateKey(scopeEnd)}'),
-                      if (alreadyRecovered > 0)
-                        Text('$alreadyRecovered already rescheduled'),
-
-                      CheckboxListTile(
-                        title: const Text('Select All'),
-
-                        value:
-                            eligible.isNotEmpty &&
-                            selected.length == eligible.length,
-
-                        onChanged: (value) {
-                          update(() {
-                            selected.clear();
-
-                            if (value == true) {
-                              selected.addAll(
-                                eligible.map(
-                                  (row) => row['SessionID'].toString(),
-                                ),
-                              );
-                            }
-                          });
-                        },
-                      ),
-
-                      const Divider(),
-
-                      for (final row in missed)
-                        CheckboxListTile(
-                          title: Text(recoveryCourseName(row)),
-
-                          subtitle: Text(
-                            '${row['ScheduledDate']} | ${row['Eligible'] == true ? '${editableSessionDuration(row)} min' : row['RecoveryReason']}',
-                          ),
-
-                          value: selected.contains(row['SessionID'].toString()),
-
-                          onChanged:
-                              row['Eligible'] != true &&
-                                  row['RequiresHistoryConfirmation'] != true
-                              ? null
-                              : (value) {
-                                  update(() {
-                                    final key = row['SessionID'].toString();
-
-                                    if (value == true) {
-                                      selected.add(key);
-                                    } else {
-                                      selected.remove(key);
-                                    }
-                                  });
-                                },
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(dialogContext),
-                  child: const Text('Cancel'),
-                ),
-
-                FilledButton(
-                  onPressed: selected.isEmpty
-                      ? null
-                      : () => Navigator.pop(dialogContext, true),
-
-                  child: Text('Auto Adjust (${selected.length})'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-
-    if (!mounted || confirmed != true) return;
-
-    final chosen = <Map<String, dynamic>>[];
-    for (final row in eligible.where(
-      (row) => selected.contains(row['SessionID'].toString()),
-    )) {
-      if (row['StudiedSeconds'] == null) {
-        final updated = await confirmHistoricalProgress(row);
-        if (!mounted) return;
-        if (updated != null) chosen.add(updated);
-      } else {
-        chosen.add(row);
-      }
-    }
-    if (!mounted || chosen.isEmpty) return;
-
-    final results = <Map<String, dynamic>>[];
-    setState(() => saving = true);
-    try {
-      AppPopup.show(
-        context,
-        title: 'Recovering study sessions',
-        message:
-            'Checking ${chosen.length} sessions in academic priority order.',
-        type: AppPopupType.info,
-        duration: const Duration(seconds: 4),
-      );
-      final response = await EnrollmentService.request(
-        'POST',
-        '/study-recovery/batch',
-        body: {
-          'session_ids': chosen
-              .map((row) => int.parse(row['SessionID'].toString()))
-              .toList(),
-        },
-      );
-      results.addAll(decodeSessions(response['Results']));
-      FastApiCache.clear();
-      await loadSavedPeriod();
-    } catch (e) {
-      if (mounted) {
-        AppPopup.show(
-          context,
-          title: 'Recovery needs attention',
-          message:
-              'Unable to complete the batch. Refresh the timetable before retrying.',
-          type: AppPopupType.warning,
-        );
-      }
-      FastApiCache.clear();
-      if (mounted) await loadSavedPeriod();
-      return;
-    } finally {
-      if (mounted) setState(() => saving = false);
-    }
-
-    if (!mounted) return;
+    final results = await _previewAndConfirmRecovery(missed);
+    if (!mounted || results == null || results.isEmpty) return;
 
     final successes = results.where((row) => row['success'] == true).length;
 
@@ -2085,16 +2428,21 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
 
                           onTap: success
                               ? () async {
-                                  Navigator.pop(sheetContext);
-
                                   if (!mounted) return;
-
                                   await showRecoveryResult(
                                     original,
-
                                     Map<String, dynamic>.from(
                                       item['replacement'] as Map,
                                     ),
+                                    onExitResults: () {
+                                      if (sheetContext.mounted &&
+                                          ModalRoute.of(
+                                                sheetContext,
+                                              )?.isCurrent ==
+                                              true) {
+                                        Navigator.pop(sheetContext);
+                                      }
+                                    },
                                   );
                                 }
                               : null,
@@ -2308,10 +2656,46 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
       }
 
       if (generatedSessions.isEmpty) {
-        message(
-          result['message']?.toString() ??
-              'No sessions generated. Please check academic data and available slots.',
-        );
+        // Zero new sessions is a valid outcome, not a reason to reopen the wizard.
+        // Always display the saved timetable for the requested week.
+        final targetsCovered =
+            unallocated is Map &&
+            unallocated.isEmpty &&
+            result['message']?.toString().contains(
+                  "already meet this week's suggested study hours",
+                ) ==
+                true;
+        setState(() {
+          selectedDate = generatedWeek;
+          view = TimetableView.week;
+          isPreview = false;
+          draggingIndex = null;
+        });
+        FastApiCache.clear();
+        await loadSavedPeriod(showLoading: false);
+        if (!mounted) {
+          return;
+        }
+        if (error != null) {
+          message(
+            'Unable to refresh the saved timetable. Please pull down to retry.',
+          );
+          return;
+        }
+        if (targetsCovered) {
+          AppPopup.show(
+            context,
+            title: 'Weekly study target covered',
+            message:
+                'Your selected courses already have enough study time for this week. Your saved timetable is unchanged. Choose another week or add a session if you want more study time.',
+            type: AppPopupType.success,
+          );
+        } else {
+          message(
+            result['message']?.toString() ??
+                'No new sessions fit your selected availability. Your saved timetable is unchanged. Try different free time slots.',
+          );
+        }
         return;
       }
 
@@ -2332,7 +2716,7 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
         draggingIndex = null;
       });
 
-      // UX_ALLOCATION_WARNING_V2
+      
 
       if (remainingHours >= 0.5) {
         AppPopup.show(
@@ -2405,7 +2789,7 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
     final duration = editableSessionDuration(session);
     final end = targetMinutes + duration;
 
-    // UX_FUTURE_MOVE_ONLY
+    
 
     final targetStart = DateTime(
       targetDate.year,
@@ -2545,7 +2929,7 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
     }
   }
 
-  // UX_FUTURE_EDIT_DIALOG_V2
+  
 
   Future<void> _editMissedFutureV5(Map<String, dynamic> session) async {
     final duration = editableSessionDuration(session);
@@ -2559,16 +2943,21 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
       }
     }
     final today = DateUtils.dateOnly(DateTime.now());
-    if (exam == null || !DateUtils.dateOnly(exam).isAfter(today)) {
+
+    if (exam != null && !DateUtils.dateOnly(exam).isAfter(today)) {
       AppPopup.show(
         context,
-        title: 'Exam date required',
-        message: 'Choose a future examination date before rescheduling.',
+        title: 'Examination date passed',
+        message: 'This examination is today or has already passed.',
         type: AppPopupType.warning,
       );
       return;
     }
-    final last = DateUtils.dateOnly(exam).subtract(const Duration(days: 1));
+
+    final last = exam == null
+        ? today.add(const Duration(days: 13))
+        : DateUtils.dateOnly(exam).subtract(const Duration(days: 1));
+
     var day = today;
     var start = 9 * 60;
     final now = DateTime.now();
@@ -3213,7 +3602,10 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
       if (session['ScheduledDate'].toString() != key) return false;
 
       final id = session['SessionID']?.toString() ?? '';
-      if (session['Status'] == 'Missed' && replacedIds.contains(id)) {
+      // include replacements in other weeks.
+      if (session['Status'] == 'Missed' &&
+          (session['HasRecoveryReplacement'] == true ||
+              replacedIds.contains(id))) {
         return false;
       }
       return true;
@@ -3240,10 +3632,13 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
 
     final targetSeconds = sessionDuration(session) * 60;
 
-    final studiedSeconds = (saved?.studiedSeconds ?? 0).clamp(
-      0,
-      targetSeconds > 0 ? targetSeconds : 0,
-    );
+    final rowSeconds = int.tryParse('${session['StudiedSeconds']}') ?? 0;
+    final cachedSeconds = saved?.studiedSeconds ?? 0;
+    final studiedSeconds =
+        (rowSeconds > cachedSeconds ? rowSeconds : cachedSeconds).clamp(
+          0,
+          targetSeconds > 0 ? targetSeconds : 0,
+        );
 
     final remainingSeconds = (targetSeconds - studiedSeconds).clamp(
       0,
@@ -3251,7 +3646,9 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
     );
 
     final inProgress =
-        saved?.started == true &&
+        (saved?.started == true ||
+            session['FocusStarted'] == true ||
+            studiedSeconds > 0) &&
         (status == 'Planned' || status == 'Rescheduled') &&
         !sessionExpired(session);
 
@@ -4068,7 +4465,7 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
                 ),
                 child: LayoutBuilder(
                   builder: (context, constraints) {
-                    // UX_MONTH_COMPACT_V1
+                    
 
                     final colors = Theme.of(context).colorScheme;
 
@@ -4857,6 +5254,26 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
   // =========================================================
 
   Future<void> showGenerateOptions() async {
+    if (!mounted ||
+        _generateOptionsOpen ||
+        generating ||
+        saving ||
+        loading ||
+        isPreview) {
+      return;
+    }
+    // Lock before the first asynchronous request, not after opening the wizard.
+    setState(() => _generateOptionsOpen = true);
+    try {
+      await _openGenerateOptionsOnce();
+    } finally {
+      if (mounted) {
+        setState(() => _generateOptionsOpen = false);
+      }
+    }
+  }
+
+  Future<void> _openGenerateOptionsOnce() async {
     if (courses.isEmpty) {
       message('Please enrol in courses first.');
       return;
@@ -4886,7 +5303,9 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
     };
     // Initial planning uses server-provided provisional hours, not invented risk.
     if (assessmentError != null) {
-      message('Unable to load study planning data. Please refresh and try again.');
+      message(
+        'Unable to load study planning data. Please refresh and try again.',
+      );
       return;
     }
     final summaries = <Map<String, dynamic>>[];
@@ -4903,25 +5322,27 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
         'name': courseName(id),
         'risk': ready ? assessment['RiskLevel'] : 'Pending',
         'hours': ready
-            ? (recommendation?['SuggestedStudyHours'] ?? assessment['RecommendedHours'])
+            ? (recommendation?['SuggestedStudyHours'] ??
+                  assessment['RecommendedHours'])
             : assessment['PlanningHours'],
-        'priority': ready ? automaticPriority(id) : assessment['PlanningPriority'],
+        'priority': ready
+            ? automaticPriority(id)
+            : assessment['PlanningPriority'],
       });
     }
     if (summaries.isEmpty) {
       AppPopup.show(
         context,
         title: 'No eligible courses',
-        message: 'No eligible courses. Check your enrolments, credit hours and exam dates.',
+        message:
+            'No eligible courses. Check your enrolments, credit hours and exam dates.',
         type: AppPopupType.info,
         duration: const Duration(seconds: 10),
         action: SnackBarAction(
           label: 'Manage Assessments  ?',
           onPressed: () async {
             if (!mounted) return;
-            await Navigator.of(context).pushNamed(
-              '/exam-score-entry',
-            );
+            await Navigator.of(context).pushNamed('/exam-score-entry');
             if (!mounted) return;
             await loadData();
           },
@@ -4930,7 +5351,9 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
       return;
     }
 
-    if (!mounted) return;
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
 
     final options = await Navigator.push<SmartPlanOptions>(
       context,
@@ -4956,16 +5379,18 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
   // VIEW SELECTOR
   // =========================================================
 
-  // UX_TIMETABLE_SOFT_TABS_V1
+  
   Widget viewSelector() {
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
-    final activeColor = dark ? const Color(0xFF526FB4) : const Color(0xFF4863A9);
+    final activeColor = dark
+        ? const Color(0xFF526FB4)
+        : const Color(0xFF4863A9);
     Widget tab(TimetableView option, String label) {
       final active = view == option;
-      final ink = active ? Colors.white : (dark
-          ? theme.colorScheme.onSurface
-          : const Color(0xFF405C96));
+      final ink = active
+          ? Colors.white
+          : (dark ? theme.colorScheme.onSurface : const Color(0xFF405C96));
       return Expanded(
         child: Semantics(
           selected: active,
@@ -4977,45 +5402,61 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
             decoration: BoxDecoration(
               color: active ? activeColor : Colors.transparent,
               borderRadius: BorderRadius.circular(24),
-              boxShadow: active ? [BoxShadow(
-                color: activeColor.withValues(alpha: 0.22),
-                blurRadius: 9,
-                offset: const Offset(0, 3),
-              )] : const [],
+              boxShadow: active
+                  ? [
+                      BoxShadow(
+                        color: activeColor.withValues(alpha: 0.22),
+                        blurRadius: 9,
+                        offset: const Offset(0, 3),
+                      ),
+                    ]
+                  : const [],
             ),
             child: Material(
               type: MaterialType.transparency,
               child: InkWell(
                 borderRadius: BorderRadius.circular(24),
-                onTap: () { if (view != option) changeView(option); },
-                child: Center(child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(label, style: TextStyle(
-                    color: ink,
-                    fontSize: 14,
-                    fontWeight: active ? FontWeight.w700 : FontWeight.w600,
-                  )),
-                )),
+                onTap: () {
+                  if (view != option) changeView(option);
+                },
+                child: Center(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        color: ink,
+                        fontSize: 14,
+                        fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
         ),
       );
     }
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(5),
       decoration: BoxDecoration(
-        color: dark ? theme.colorScheme.surfaceContainerHighest : const Color(0xFFE5EAF5),
+        color: dark
+            ? theme.colorScheme.surfaceContainerHighest
+            : const Color(0xFFE5EAF5),
         borderRadius: BorderRadius.circular(32),
       ),
-      child: Row(children: [
-        tab(TimetableView.day, 'Day'),
-        const SizedBox(width: 5),
-        tab(TimetableView.week, 'Week'),
-        const SizedBox(width: 5),
-        tab(TimetableView.month, 'Month'),
-      ]),
+      child: Row(
+        children: [
+          tab(TimetableView.day, 'Day'),
+          const SizedBox(width: 5),
+          tab(TimetableView.week, 'Week'),
+          const SizedBox(width: 5),
+          tab(TimetableView.month, 'Month'),
+        ],
+      ),
     );
   }
 
@@ -5067,21 +5508,93 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
       } catch (e) {
         if (!mounted) return;
 
+        
+        final recoveryErrorText = e.toString().toLowerCase();
+        final requiresLogin = RegExp(
+          r'please (?:log\s*in|sign\s*in) again|session (?:has )?expired|'
+          r'\bunauthori[sz]ed\b|\b401\b|jwt (?:has )?expired|'
+          r'expired jwt|(?:access |refresh )?token (?:has )?expired|'
+          r'invalid (?:access |refresh )?token|invalid jwt',
+        ).hasMatch(recoveryErrorText);
         AppPopup.show(
           context,
           title: 'Unable to check recovery',
-          message: '$e',
+          message: requiresLogin
+              ? 'Your login session is no longer valid. Please log in again to continue.'
+              : '$e',
           type: AppPopupType.error,
+          duration: requiresLogin
+              ? const Duration(seconds: 20)
+              : const Duration(seconds: 4),
+          action: requiresLogin
+              ? SnackBarAction(
+                  label: 'Back to Login  →',
+                  onPressed: () async {
+                    if (!mounted) return;
+                    final navigator = Navigator.of(
+                      context,
+                      rootNavigator: true,
+                    );
+                    try {
+                      await AuthService.logout();
+                    } catch (_) {
+                      if (!mounted) return;
+                      AppPopup.show(
+                        context,
+                        title: 'Unable to log out',
+                        message:
+                            'Please try opening the recovery session again.',
+                        type: AppPopupType.error,
+                      );
+                      return;
+                    }
+                    if (!mounted || !navigator.mounted) return;
+                    navigator.pushNamedAndRemoveUntil(
+                      '/login',
+                      (route) => false,
+                    );
+                  },
+                )
+              : null,
         );
 
         return;
       }
     }
 
-    final progressForMenu = focusProgress[sessionId];
+    FocusProgress? progressForMenu = focusProgress[sessionId];
+    // Local save is the immediate source after End Early. Merge it with
+    // the server, rather than relying on the previous timetable snapshot.
+    try {
+      final local = await FocusProgressStore.load(sessionId);
+      if (!mounted) return;
+      final cachedSeconds = progressForMenu?.studiedSeconds ?? 0;
+      progressForMenu = FocusProgress(
+        started: local.started || progressForMenu?.started == true,
+        studiedSeconds: local.studiedSeconds > cachedSeconds
+            ? local.studiedSeconds
+            : cachedSeconds,
+      );
+    } catch (e) {
+      debugPrint('Focus local progress: $e');
+    }
+    if (!mounted) return;
+    final rowSeconds = int.tryParse('${session['StudiedSeconds']}') ?? 0;
+    final knownSeconds = progressForMenu?.studiedSeconds ?? 0;
+    final mergedSeconds = rowSeconds > knownSeconds ? rowSeconds : knownSeconds;
+    final hasStartedForMenu =
+        progressForMenu?.started == true ||
+        session['FocusStarted'] == true ||
+        mergedSeconds > 0;
+    setState(() {
+      focusProgress[sessionId] = FocusProgress(
+        started: hasStartedForMenu,
+        studiedSeconds: mergedSeconds,
+      );
+    });
 
     final targetForMenu = sessionDuration(session) * 60;
-    final studiedForMenu = (progressForMenu?.studiedSeconds ?? 0).clamp(
+    final studiedForMenu = mergedSeconds.clamp(
       0,
       targetForMenu > 0 ? targetForMenu : 0,
     );
@@ -5089,11 +5602,12 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
       0,
       targetForMenu > 0 ? targetForMenu : 0,
     );
-    final processingForMenu =
-        progressForMenu?.started == true &&
-        (session['Status'] == 'Planned' ||
-            session['Status'] == 'Rescheduled') &&
-        !sessionExpired(session);
+    final hasSavedProgressForMenu = hasStartedForMenu || studiedForMenu > 0;
+    // Refresh the action availability while the sheet is still open.
+    final menuClock = Stream<int>.periodic(
+      const Duration(seconds: 1),
+      (i) => i,
+    );
 
     String formatMenuTime(int seconds) {
       final h = (seconds ~/ 3600).toString().padLeft(2, '0');
@@ -5107,181 +5621,217 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
       showDragHandle: true,
       isScrollControlled: true,
       builder: (sheetContext) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    recoveryCourseName(session),
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-                  ),
-                  SizedBox(height: 8),
-                  Text(
-                    '${session['ScheduledDate']}  '
-                    '${session['StartTime']} - ${session['EndTime']}',
-                  ),
-
-                  if (session['Status'] == 'Missed')
-                    _RecoveryCountdown(session: session),
-                  if (processingForMenu) ...[
-                    SizedBox(height: 16),
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: (Theme.of(context).brightness == Brightness.dark
-                            ? const Color(0xFF30243F)
-                            : const Color(0xFFF1EAFF)),
-                        borderRadius: BorderRadius.circular(14),
+        return StreamBuilder<int>(
+          stream: menuClock,
+          builder: (context, snapshot) {
+            final expired = focusAfterEnd(session);
+            final missed = session['Status'] == 'Missed';
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        recoveryCourseName(session),
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'PROCESSING',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color:
-                                  (Theme.of(context).brightness ==
-                                      Brightness.dark
-                                  ? const Color(0xFFBE9BF5)
-                                  : const Color(0xFF8554CB)),
-                            ),
+                      SizedBox(height: 8),
+                      Text(
+                        '${session['ScheduledDate']}  '
+                        '${session['StartTime']} - ${session['EndTime']}',
+                      ),
+
+                      if (session['Status'] == 'Missed')
+                        _RecoveryCountdown(session: session),
+                      if (hasSavedProgressForMenu &&
+                          !expired &&
+                          !missed &&
+                          (session['Status'] == 'Planned' ||
+                              session['Status'] == 'Rescheduled')) ...[
+                        SizedBox(height: 16),
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color:
+                                (Theme.of(context).brightness == Brightness.dark
+                                ? const Color(0xFF30243F)
+                                : const Color(0xFFF1EAFF)),
+                            borderRadius: BorderRadius.circular(14),
                           ),
-                          SizedBox(height: 10),
-                          Row(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Expanded(
-                                child: Text(
-                                  'Studied\n${formatMenuTime(studiedForMenu)}',
+                              Text(
+                                'PROCESSING',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color:
+                                      (Theme.of(context).brightness ==
+                                          Brightness.dark
+                                      ? const Color(0xFFBE9BF5)
+                                      : const Color(0xFF8554CB)),
                                 ),
                               ),
+                              SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      'Studied\n${formatMenuTime(studiedForMenu)}',
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: Text(
+                                      'Remaining\n${formatMenuTime(remainingForMenu)}',
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              SizedBox(height: 12),
+                              LinearProgressIndicator(
+                                value: targetForMenu <= 0
+                                    ? 0
+                                    : studiedForMenu / targetForMenu,
+                                minHeight: 7,
+                                borderRadius: BorderRadius.circular(8),
+                                color:
+                                    (Theme.of(context).brightness ==
+                                        Brightness.dark
+                                    ? const Color(0xFFBE9BF5)
+                                    : const Color(0xFF8554CB)),
+                                backgroundColor: Theme.of(
+                                  context,
+                                ).colorScheme.surfaceContainerHighest,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+
+                      SizedBox(height: 16),
+                      if (focusBeforeStart(session) &&
+                          session['Status'] != 'Missed' &&
+                          session['Status'] != 'Completed')
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color:
+                                (Theme.of(context).brightness == Brightness.dark
+                                ? const Color(0xFF242832)
+                                : const Color(0xFFF2F4F8)),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.lock_outline,
+                                color:
+                                    (Theme.of(context).brightness ==
+                                        Brightness.dark
+                                    ? const Color(0xFFB4BFD2)
+                                    : const Color(0xFF68758A)),
+                              ),
+                              SizedBox(width: 10),
                               Expanded(
                                 child: Text(
-                                  'Remaining\n${formatMenuTime(remainingForMenu)}',
+                                  'Focus Session Locked\n'
+                                  'Available at ${session['StartTime']}. '
+                                  'To study earlier, adjust the scheduled time.',
+                                  style: TextStyle(fontSize: 12),
                                 ),
                               ),
                             ],
                           ),
-                          SizedBox(height: 12),
-                          LinearProgressIndicator(
-                            value: targetForMenu <= 0
-                                ? 0
-                                : studiedForMenu / targetForMenu,
-                            minHeight: 7,
-                            borderRadius: BorderRadius.circular(8),
+                        ),
+                      if (expired && !missed)
+                        const ListTile(
+                          dense: true,
+                          leading: Icon(Icons.lock_outline),
+                          title: Text('Study time ended'),
+                          subtitle: Text('Your saved progress is retained.'),
+                        ),
+                      if (!missed &&
+                          session['Status'] != 'Completed' &&
+                          !focusBeforeStart(session) &&
+                          !expired)
+                        ListTile(
+                          leading: Icon(
+                            Icons.play_circle_fill,
                             color:
                                 (Theme.of(context).brightness == Brightness.dark
-                                ? const Color(0xFFBE9BF5)
-                                : const Color(0xFF8554CB)),
-                            backgroundColor: Theme.of(
-                              context,
-                            ).colorScheme.surfaceContainerHighest,
+                                ? const Color(0xFFAABEFF)
+                                : const Color(0xFF3157C7)),
                           ),
-                        ],
-                      ),
-                    ),
-                  ],
-
-                  SizedBox(height: 16),
-                  if (focusBeforeStart(session) &&
-                      session['Status'] != 'Missed' &&
-                      session['Status'] != 'Completed')
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: (Theme.of(context).brightness == Brightness.dark
-                            ? const Color(0xFF242832)
-                            : const Color(0xFFF2F4F8)),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.lock_outline,
+                          title: Text(
+                            hasStartedForMenu
+                                ? 'Continue Focus Session'
+                                : 'Start Focus Session',
+                          ),
+                          subtitle: Text(
+                            hasStartedForMenu
+                                ? 'Resume your remaining study time'
+                                : 'Countdown, Pause, Resume and progress tracking',
+                          ),
+                          onTap: () {
+                            Navigator.pop(sheetContext);
+                            openFocusSession(session);
+                          },
+                        ),
+                      if (session['Status'] != 'Completed')
+                        ListTile(
+                          leading: Icon(
+                            Icons.tune,
                             color:
                                 (Theme.of(context).brightness == Brightness.dark
-                                ? const Color(0xFFB4BFD2)
-                                : const Color(0xFF68758A)),
+                                ? const Color(0xFFAABEFF)
+                                : const Color(0xFF3157C7)),
                           ),
-                          SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              'Focus Session Locked\n'
-                              'Available at ${session['StartTime']}. '
-                              'To study earlier, adjust the scheduled time.',
-                              style: TextStyle(fontSize: 12),
-                            ),
+                          title: Text('Find a Better Study Time'),
+                          subtitle: Text(
+                            'Personalised study time recommendations',
                           ),
-                        ],
+                          onTap: () {
+                            Navigator.pop(sheetContext);
+                            openPersonalisedRescheduling(session);
+                          },
+                        ),
+                      const Divider(),
+                      if (session['Status'] == 'Missed')
+                        ListTile(
+                          leading: Icon(
+                            Icons.auto_fix_high,
+                            color:
+                                (Theme.of(context).brightness == Brightness.dark
+                                ? const Color(0xFFAABEFF)
+                                : const Color(0xFF3157C7)),
+                          ),
+                          title: Text('Auto Adjust Missed Session'),
+                          subtitle: Text('Find another available study slot'),
+                          onTap: () {
+                            Navigator.pop(sheetContext);
+                            autoAdjustSession(session);
+                          },
+                        ),
+                      ListTile(
+                        leading: Icon(Icons.edit_calendar),
+                        title: Text('Edit Date / Time'),
+                        onTap: () {
+                          Navigator.pop(sheetContext);
+                          editSession(session);
+                        },
                       ),
-                    ),
-                  if (session['Status'] != 'Missed' &&
-                      session['Status'] != 'Completed' &&
-                      !focusBeforeStart(session) &&
-                      !focusAfterEnd(session))
-                    ListTile(
-                      leading: Icon(
-                        Icons.play_circle_fill,
-                        color: (Theme.of(context).brightness == Brightness.dark
-                            ? const Color(0xFFAABEFF)
-                            : const Color(0xFF3157C7)),
-                      ),
-                      title: Text('Start Focus Session'),
-                      subtitle: Text(
-                        'Countdown, Pause, Resume and progress tracking',
-                      ),
-                      onTap: () {
-                        Navigator.pop(sheetContext);
-                        openFocusSession(session);
-                      },
-                    ),
-                  if (session['Status'] != 'Completed')
-                    ListTile(
-                      leading: Icon(
-                        Icons.tune,
-                        color: (Theme.of(context).brightness == Brightness.dark
-                            ? const Color(0xFFAABEFF)
-                            : const Color(0xFF3157C7)),
-                      ),
-                      title: Text('Find a Better Study Time'),
-                      subtitle: Text('Personalised study time recommendations'),
-                      onTap: () {
-                        Navigator.pop(sheetContext);
-                        openPersonalisedRescheduling(session);
-                      },
-                    ),
-                  const Divider(),
-                  if (session['Status'] == 'Missed')
-                    ListTile(
-                      leading: Icon(
-                        Icons.auto_fix_high,
-                        color: (Theme.of(context).brightness == Brightness.dark
-                            ? const Color(0xFFAABEFF)
-                            : const Color(0xFF3157C7)),
-                      ),
-                      title: Text('Auto Adjust Missed Session'),
-                      subtitle: Text('Find another available study slot'),
-                      onTap: () {
-                        Navigator.pop(sheetContext);
-                        autoAdjustSession(session);
-                      },
-                    ),
-                  ListTile(
-                    leading: Icon(Icons.edit_calendar),
-                    title: Text('Edit Date / Time'),
-                    onTap: () {
-                      Navigator.pop(sheetContext);
-                      editSession(session);
-                    },
+                    ],
                   ),
-                ],
+                ),
               ),
-            ),
-          ),
+            );
+          },
         );
       },
     );
@@ -5468,9 +6018,9 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
     );
   }
 
-  // UX_RESCHEDULE_WARNING_HELPER
+  
 
-  // UX_DIRECT_COURSE_RECOVERY_V1
+  
 
   void showRescheduleWarning({
     required Map<String, dynamic> session,
@@ -6013,8 +6563,10 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
 
   Future<void> showRecoveryResult(
     Map<String, dynamic> original,
-    Map<String, dynamic> replacement,
-  ) async {
+    Map<String, dynamic> replacement, {
+    VoidCallback? onExitResults,
+  }) async {
+    
     if (!mounted) return;
 
     final targetDate = DateTime.tryParse(
@@ -6022,6 +6574,7 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
     );
 
     final duration = sessionDuration(replacement);
+    final originalDuration = sessionDuration(original);
 
     final originalText = recoverySlotText(original);
     final replacementText = recoverySlotText(replacement);
@@ -6123,7 +6676,7 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
 
                 slotCard(
                   'Original Session',
-                  originalText,
+                  '$originalText\nDuration: $originalDuration minutes',
                   red,
                   Icons.event_busy_outlined,
                 ),
@@ -6168,10 +6721,26 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
                   ),
                 ),
 
-                TextButton(
-                  onPressed: () => Navigator.pop(sheetContext, false),
-                  child: const Text('Done'),
-                ),
+                if (onExitResults != null)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      TextButton.icon(
+                        onPressed: () => Navigator.pop(sheetContext),
+                        icon: const Icon(Icons.arrow_back_rounded),
+                        label: const Text('Back'),
+                      ),
+                      TextButton(
+                        onPressed: () => Navigator.pop(sheetContext, false),
+                        child: const Text('Done'),
+                      ),
+                    ],
+                  )
+                else
+                  TextButton(
+                    onPressed: () => Navigator.pop(sheetContext, false),
+                    child: const Text('Done'),
+                  ),
               ],
             ),
           ),
@@ -6179,6 +6748,10 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
       },
     );
 
+    // Back or a system dismissal returns to the existing results sheet.
+    // Done and View New Session close it before continuing.
+    if (!mounted) return;
+    if (viewNew != null) onExitResults?.call();
     if (!mounted || viewNew != true || targetDate == null) {
       return;
     }
@@ -6237,7 +6810,7 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
   Future<Map<String, dynamic>?> confirmHistoricalProgress(
     Map<String, dynamic> session,
   ) async {
-    // AUTO_ZERO_PROGRESS_V1
+    
     // Existing recorded progress is never overwritten.
 
     if (session['StudiedSeconds'] != null) {
@@ -6323,22 +6896,13 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
 
     final rawExamDate = enrolledCourse['ExamDate'];
 
-    if (rawExamDate == null || rawExamDate.toString().trim().isEmpty) {
-      showRescheduleWarning(
-        session: session,
-        title: 'Exam date required',
-        description:
-            'Set an exam date for this course '
-            'before rescheduling your study session.',
-        actionLabel: 'Set Exam Date',
-      );
-
-      return;
-    }
-
-    final examDate = DateTime.tryParse(rawExamDate.toString());
-
-    if (examDate == null) {
+    
+    final hasExamDate =
+        rawExamDate != null && rawExamDate.toString().trim().isNotEmpty;
+    final examDate = hasExamDate
+        ? DateTime.tryParse(rawExamDate.toString())
+        : null;
+    if (hasExamDate && examDate == null) {
       showRescheduleWarning(
         session: session,
         title: 'Invalid exam date',
@@ -6355,11 +6919,11 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
 
     final today = DateTime(now.year, now.month, now.day);
 
-    final examDay = DateTime(examDate.year, examDate.month, examDate.day);
-
-    final daysToExam = examDay.difference(today).inDays;
-
-    if (daysToExam <= 0) {
+    final examDay = examDate == null
+        ? null
+        : DateTime(examDate.year, examDate.month, examDate.day);
+    final daysToExam = examDay?.difference(today).inDays;
+    if (daysToExam != null && daysToExam <= 0) {
       showRescheduleWarning(
         session: session,
         title: daysToExam == 0 ? 'Exam is today' : 'Exam date has passed',
@@ -6373,435 +6937,325 @@ class _StudyPlannerPageState extends State<StudyPlannerPage> {
       return;
     }
 
-    // UX_RESCHEDULE_VALIDATION_V2
+    
 
-    if (!hasUsableAssessment(id)) {
-      showRescheduleWarning(
-        session: session,
-        title: 'Assessment required',
-        description:
-            'Add at least one available assessment score '
-            'to calculate your study priority.',
-        actionLabel: 'Add Assessment Score',
+    
+    // Risk assessment is independent of manual recovery.
+
+    final results = await _previewAndConfirmRecovery([session]);
+    if (!mounted || results == null || results.isEmpty) return;
+    final item = results.first;
+    if (item['success'] == true && item['replacement'] is Map) {
+      await loadStudyRecommendations();
+      if (!mounted) return;
+      await showRecoveryResult(
+        session,
+        Map<String, dynamic>.from(item['replacement'] as Map),
       );
-
-      return;
-    }
-
-    if (session['StudiedSeconds'] == null) {
-      final updated = await confirmHistoricalProgress(session);
-      if (!mounted || updated == null) return;
-      await autoAdjustSession(updated);
-      return;
-    }
-
-    var days = availableDays.toList();
-    var startHour = availableStartHour;
-    var endHour = availableEndHour;
-
-    // First attempt: existing preferences.
-    // Second attempt: ask the student for new preferences.
-    {
-      Map<String, dynamic>? result;
-
-      if (!mounted) return;
-
-      setState(() => saving = true);
-
-      try {
-        result = await StudyTimetableService.autoReschedule(
-          sessionId: sessionId,
-          riskLevel: effectiveRisk(id),
-          daysToExam: daysToExam,
-          totalDays: 30,
-          examDate: dateKey(examDate),
-          availableDays: days,
-          availableStartHour: startHour,
-          availableEndHour: endHour,
-          useExplicitPreferences: false,
-        );
-      } catch (e) {
-        if (!mounted) return;
-
-        message('Rescheduling request failed: $e');
-        return;
-      } finally {
-        if (mounted) {
-          setState(() => saving = false);
-        }
-      }
-
-      if (!mounted) return;
-
-      if (result['rescheduled'] == true) {
-        final raw = result['NewSession'];
-
-        if (raw is! Map) {
-          AppPopup.show(
-            context,
-            type: AppPopupType.warning,
-            title: 'Reschedule details unavailable',
-            message:
-                'The server reported success without '
-                'returning the new session details.',
-          );
-
-          return;
-        }
-
-        final replacement = Map<String, dynamic>.from(raw);
-
-        final newId = replacement['SessionID']?.toString();
-
-        final newDate = DateTime.tryParse(
-          replacement['ScheduledDate']?.toString() ?? '',
-        );
-
-        if (newId == null ||
-            newDate == null ||
-            replacement['StartTime'] == null ||
-            replacement['EndTime'] == null) {
-          AppPopup.show(
-            context,
-            type: AppPopupType.warning,
-            message:
-                'The replacement session details '
-                'are incomplete.',
-          );
-
-          return;
-        }
-
-        FastApiCache.clear();
-
-        await loadSavedPeriod();
-
-        if (!mounted) return;
-
-        await loadStudyRecommendations();
-
-        if (!mounted) return;
-
-        await showRecoveryResult(session, replacement);
-
-        return;
-      }
-
-      final reason = result['message']?.toString() ?? '';
-
-      if (!reason.toLowerCase().contains('slot') &&
-          !reason.toLowerCase().contains('available') &&
-          !reason.toLowerCase().contains('availability')) {
-        AppPopup.show(
-          context,
-          title: 'Unable to reschedule',
-          message: reason.isEmpty
-              ? 'No replacement session was created.'
-              : reason,
-          type: AppPopupType.warning,
-        );
-
-        return;
-      }
-
+    } else {
       AppPopup.show(
         context,
         title: 'Unable to reschedule',
-        message:
-            result['message']?.toString() ??
-            'No suitable study time was found before '
-                'your examination. Your original session '
-                'has been preserved.',
+        message: '${item['message'] ?? 'No replacement session was created.'}',
         type: AppPopupType.warning,
       );
-
-      return;
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: UniReportPageBody(title: Text('Timetable'), allowBack: true, headerActions: [IconButton(tooltip: 'Timetable guide', onPressed: () { _showTimetableTutorial(); }, icon: Icon(Icons.help_outline_rounded, size: 22, color: Theme.of(context).colorScheme.primary))], child: loading
-          ? const _PlannerLoadingSkeleton()
-          : Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-                  child: Column(
-                    children: [
-                      _plannerGoalCard(),
-                      viewSelector(),
-                      SizedBox(height: 12),
-                      Row(
-                        children: [
-                          IconButton(
-                            icon: Icon(Icons.chevron_left),
-                            onPressed: () => movePeriod(-1),
-                          ),
-                          Expanded(
-                            child: Text(
-                              periodTitle(),
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                          IconButton(
-                            icon: Icon(Icons.chevron_right),
-                            onPressed: () => movePeriod(1),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-
-                if (view == TimetableView.week)
+      body: UniReportPageBody(
+        title: Text('Timetable'),
+        allowBack: true,
+        headerActions: [
+          UniPageGuide.target(
+            _spotlightContext,
+            UniGuide.timetable,
+            'goal',
+            _plannerGoalAction(),
+            enabled: !loading && !isPreview,
+          ),
+          UniPageGuide.target(
+            _spotlightContext,
+            UniGuide.timetable,
+            'weeklyTargets',
+            _weeklyTargetsAction(),
+            enabled: !loading && !isPreview,
+          ),
+          IconButton(
+            tooltip: 'Timetable guide',
+            onPressed: () {
+              _showTimetableTutorial();
+            },
+            icon: Icon(
+              Icons.help_outline_rounded,
+              size: 22,
+              color: Theme.of(context).colorScheme.primary,
+            ),
+          ),
+        ],
+        child: loading
+            ? const _PlannerLoadingSkeleton()
+            : Column(
+                children: [
                   Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 2,
-                    ),
-                    child: Row(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                    child: Column(
                       children: [
-                        Icon(
-                          Icons.zoom_out,
-                          size: 19,
-                          color: Theme.of(context).colorScheme.primary,
+                        UniPageGuide.target(
+                          _spotlightContext,
+                          UniGuide.timetable,
+                          'tabs',
+                          viewSelector(),
                         ),
-                        Expanded(
-                          child: Slider(
-                            min: 0,
-                            max: 1,
-                            divisions: 4,
-                            value: _weekZoom,
-                            activeColor: Theme.of(context).colorScheme.primary,
-                            onChanged: (value) {
-                              setState(() {
-                                _weekZoom = value;
-                              });
-                            },
+                        SizedBox(height: 12),
+                        UniPageGuide.target(
+                          _spotlightContext,
+                          UniGuide.timetable,
+                          'dates',
+                          Row(
+                            children: [
+                              IconButton(
+                                icon: Icon(Icons.chevron_left),
+                                onPressed: () => movePeriod(-1),
+                              ),
+                              Expanded(
+                                child: Text(
+                                  periodTitle(),
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                icon: Icon(Icons.chevron_right),
+                                onPressed: () => movePeriod(1),
+                              ),
+                            ],
                           ),
                         ),
-                        Icon(
-                          Icons.zoom_in,
-                          size: 19,
-                          color: Theme.of(context).colorScheme.primary,
-                        ),
-                        SizedBox(width: 6),
-                        IconButton(
-                          tooltip: 'Go to Today',
-                          icon: Icon(
-                            Icons.today_outlined,
+                      ],
+                    ),
+                  ),
+
+                  if (view == TimetableView.week)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 2,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.zoom_out,
+                            size: 19,
                             color: Theme.of(context).colorScheme.primary,
                           ),
-                          onPressed: saving || generating
-                              ? null
-                              : () async {
-                                  if (!await discardPreviewIfNeeded()) return;
-                                  if (!mounted) return;
+                          Expanded(
+                            child: Slider(
+                              min: 0,
+                              max: 1,
+                              divisions: 4,
+                              value: _weekZoom,
+                              activeColor: Theme.of(
+                                context,
+                              ).colorScheme.primary,
+                              onChanged: (value) {
+                                setState(() {
+                                  _weekZoom = value;
+                                });
+                              },
+                            ),
+                          ),
+                          Icon(
+                            Icons.zoom_in,
+                            size: 19,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                          SizedBox(width: 6),
+                          IconButton(
+                            tooltip: 'Go to Today',
+                            icon: Icon(
+                              Icons.today_outlined,
+                              color: Theme.of(context).colorScheme.primary,
+                            ),
+                            onPressed: saving || generating
+                                ? null
+                                : () async {
+                                    if (!await discardPreviewIfNeeded()) return;
+                                    if (!mounted) return;
 
-                                  final today = DateTime.now();
+                                    final today = DateTime.now();
 
-                                  setState(() {
-                                    selectedDate = today;
-                                    view = TimetableView.day;
+                                    setState(() {
+                                      selectedDate = today;
+                                      view = TimetableView.day;
 
-                                    draggingIndex = null;
-                                  });
+                                      draggingIndex = null;
+                                    });
 
-                                  await loadSavedPeriod();
-                                },
-                        ),
-                      ],
-                    ),
-                  ),
-
-                if (error != null)
-                  Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Text(
-                      error!,
-                      style: TextStyle(color: AppColors.error),
-                    ),
-                  ),
-
-                if (saving) LinearProgressIndicator(),
-
-                if (draggingIndex != null)
-                  Padding(
-                    padding: EdgeInsets.all(6),
-                    child: Text(
-                      'Drop the course onto an available time slot',
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.primary,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ),
-
-                Expanded(
-                  child: UniPullRefresh(
-                    onRefresh: loadData,
-                    color: Theme.of(context).colorScheme.primary,
-                    child: SingleChildScrollView(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (isPreview) previewSummary(),
-                          if (view == TimetableView.day)
-                            weekOverview()
-                          else if (view == TimetableView.week)
-                            weekView()
-                          else
-                            monthView(),
+                                    await loadSavedPeriod();
+                                  },
+                          ),
                         ],
                       ),
                     ),
-                  ),
-                ),
 
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                  child: Column(
-                    children: [
-                      if (!isPreview) ...[
-                        Row(
-                          children: [
-                            Expanded(
-                              child: OutlinedButton.icon(
-                                onPressed: saving || generating
+                  if (error != null)
+                    Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Text(
+                        error!,
+                        style: TextStyle(color: AppColors.error),
+                      ),
+                    ),
+
+                  if (saving) LinearProgressIndicator(),
+
+                  if (draggingIndex != null)
+                    Padding(
+                      padding: EdgeInsets.all(6),
+                      child: Text(
+                        'Drop the course onto an available time slot',
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.primary,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+
+                  Expanded(
+                    child: UniPageGuide.target(
+                      _spotlightContext,
+                      UniGuide.timetable,
+                      'calendar',
+                      UniPullRefresh(
+                        onRefresh: loadData,
+                        color: Theme.of(context).colorScheme.primary,
+                        child: SingleChildScrollView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (isPreview) previewSummary(),
+                              if (view == TimetableView.day)
+                                weekOverview()
+                              else if (view == TimetableView.week)
+                                weekView()
+                              else
+                                monthView(),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                    child: Column(
+                      children: [
+                        if (!isPreview) ...[
+                          UniPageGuide.target(
+                            _spotlightContext,
+                            UniGuide.timetable,
+                            'actions',
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    onPressed: saving || generating
+                                        ? null
+                                        : addStudySession,
+                                    icon: const Icon(Icons.add, size: 18),
+                                    label: const Text(
+                                      'Add Session',
+                                      style: TextStyle(fontSize: 12),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    onPressed: saving || generating
+                                        ? null
+                                        : autoAdjustAllMissed,
+                                    icon: const Icon(
+                                      Icons.auto_awesome,
+                                      size: 18,
+                                    ),
+                                    label: const Text(
+                                      'Auto Adjust All',
+                                      style: TextStyle(fontSize: 12),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                        ],
+                        if (!isPreview)
+                          SizedBox(
+                            width: double.infinity,
+                            child: UniPageGuide.target(
+                              _spotlightContext,
+                              UniGuide.timetable,
+                              'generate',
+                              FilledButton.icon(
+                                onPressed:
+                                    generating || saving || _generateOptionsOpen
                                     ? null
-                                    : addStudySession,
-                                icon: const Icon(Icons.add, size: 18),
-                                label: const Text(
-                                  'Add Session',
-                                  style: TextStyle(fontSize: 12),
+                                    : showGenerateOptions,
+                                icon: Icon(Icons.auto_awesome),
+                                label: Text(
+                                  generating
+                                      ? 'Generating...'
+                                      : 'Generate Timetable',
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: OutlinedButton.icon(
-                                onPressed: saving || generating
-                                    ? null
-                                    : autoAdjustAllMissed,
-                                icon: const Icon(Icons.auto_awesome, size: 18),
-                                label: const Text(
-                                  'Auto Adjust All',
-                                  style: TextStyle(fontSize: 12),
-                                ),
+                          ),
+
+                        if (isPreview) ...[
+                          SizedBox(
+                            width: double.infinity,
+                            child: FilledButton.icon(
+                              onPressed: saving ? null : confirmPlan,
+                              icon: Icon(Icons.check_circle_outline),
+                              label: Text(
+                                saving ? 'Saving...' : 'Confirm Plan',
                               ),
                             ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                      ],
-                      if (!isPreview)
-                        SizedBox(
-                          width: double.infinity,
-                          child: FilledButton.icon(
-                            onPressed: generating || saving
-                                ? null
-                                : showGenerateOptions,
-                            icon: Icon(Icons.auto_awesome),
-                            label: Text(
-                              generating
-                                  ? 'Generating...'
-                                  : 'Generate Timetable',
-                            ),
                           ),
-                        ),
-
-                      if (isPreview) ...[
-                        SizedBox(
-                          width: double.infinity,
-                          child: FilledButton.icon(
-                            onPressed: saving ? null : confirmPlan,
-                            icon: Icon(Icons.check_circle_outline),
-                            label: Text(saving ? 'Saving...' : 'Confirm Plan'),
+                          TextButton(
+                            onPressed: saving ? null : loadSavedPeriod,
+                            child: Text('Cancel Preview'),
                           ),
-                        ),
-                        TextButton(
-                          onPressed: saving ? null : loadSavedPeriod,
-                          child: Text('Cancel Preview'),
-                        ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
-                ),
-              ],
-            )),
+                ],
+              ),
+      ),
     );
+  }
+
+  @override
+  void dispose() {
+    UniPageGuide.dispose(context);
+    super.dispose();
   }
 }
 
 // ===========================================================
 // TUTORIAL STEP WIDGET
 // ===========================================================
-
-class _TutorialStep extends StatelessWidget {
-  final String number;
-  final String title;
-  final String description;
-  final IconData icon;
-
-  const _TutorialStep({
-    required this.number,
-    required this.title,
-    required this.description,
-    required this.icon,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          width: 38,
-          height: 38,
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.primaryContainer,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Icon(
-            icon,
-            color: (Theme.of(context).brightness == Brightness.dark
-                ? const Color(0xFFAABEFF)
-                : const Color(0xFF3157C7)),
-            size: 21,
-          ),
-        ),
-        SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '$number. $title',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-              ),
-              SizedBox(height: 4),
-              Text(
-                description,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
 
 // Planner loading skeleton ? no network requests or database changes.
 class _PlannerLoadingSkeleton extends StatefulWidget {
@@ -6890,7 +7344,7 @@ class _PlannerLoadingSkeletonState extends State<_PlannerLoadingSkeleton>
   }
 }
 
-// RECOVERY_COUNTDOWN_V1
+
 
 class _RecoveryCountdown extends StatefulWidget {
   final Map<String, dynamic> session;

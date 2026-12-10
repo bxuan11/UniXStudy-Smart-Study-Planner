@@ -19,7 +19,7 @@ void main() {
   );
 
   String? currentAccessToken;
-  // UX_ACADEMIC_CLOUD_V1: mock transport, not a real RLS integration test.
+  // mock transport, not a real RLS integration test.
   final cloud = <String, dynamic>{};
 
   String fakeJwtFor(String userId) {

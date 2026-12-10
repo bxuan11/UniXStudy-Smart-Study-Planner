@@ -85,7 +85,7 @@ def get_authenticated_supabase(
     return get_supabase_client(token)
 
 
-# STUDENT_DEACTIVATION_V1
+
 
 STUDENT_DEACTIVATED_MESSAGE = (
     "Your account is currently inactive. "

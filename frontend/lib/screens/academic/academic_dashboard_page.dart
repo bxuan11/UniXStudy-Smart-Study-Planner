@@ -1,6 +1,10 @@
-// UX_PAGE_ALIGNMENT_V1
-// UX_REPORT_UI_V2
+
+
+
+
 import '../../theme/report_ui.dart';
+import '../../widgets/session_login_action.dart';
+
 import '../../widgets/app_popup.dart';
 import '../../services/fast_api_cache.dart';
 import 'academic_explanation_page.dart';
@@ -14,10 +18,13 @@ class AcademicDashboardPage extends StatefulWidget {
     super.key,
     this.embedded = false,
     this.riskOnly = false,
+    this.onOpenRisk,
   });
 
   final bool embedded;
   final bool riskOnly;
+  
+  final VoidCallback? onOpenRisk;
 
   @override
   State<AcademicDashboardPage> createState() => _AcademicDashboardPageState();
@@ -117,14 +124,10 @@ class _AcademicDashboardPageState extends State<AcademicDashboardPage> {
     if (nested is Map) {
       final course = Map<String, dynamic>.from(nested);
 
-      return field(course, ['CourseName', 'CourseCode'], 'Unknown Course');
+      return field(course, ['CourseName'], 'Unknown Course');
     }
 
-    return field(row, [
-      'CourseName',
-      'course_name',
-      'CourseCode',
-    ], 'Unknown Course');
+    return field(row, ['CourseName', 'course_name'], 'Unknown Course');
   }
 
   Widget sectionTitle(String title, IconData icon) {
@@ -231,7 +234,6 @@ class _AcademicDashboardPageState extends State<AcademicDashboardPage> {
           return infoCard(
             title: courseName(course),
             details: [
-              'Code: ${field(data, ['CourseCode'])}',
               'Credits: ${field(data, ['CreditHours'])}',
               'Semester: ${field(course, ['Semester'])}',
               'Type: ${EnrollmentService.enrollmentLabel(course)}',
@@ -242,7 +244,7 @@ class _AcademicDashboardPageState extends State<AcademicDashboardPage> {
     );
   }
 
-  // CREATIVE_ACADEMIC_CARDS_V3
+  
 
   String _friendlyHours(dynamic value) {
     final n = double.tryParse(value?.toString() ?? '');
@@ -342,9 +344,9 @@ class _AcademicDashboardPageState extends State<AcademicDashboardPage> {
     return 'Course not available';
   }
 
-  // UX_RISK_OVERVIEW_V1
+  
 
-  // UX_RISK_SEARCH_DROPDOWN_V1
+  
   String _riskFilter = 'All';
   String _riskSearchQuery = '';
   final TextEditingController _riskSearchController = TextEditingController();
@@ -537,14 +539,17 @@ class _AcademicDashboardPageState extends State<AcademicDashboardPage> {
     final levels = ['High', 'Medium', 'Low'];
 
     return [
-      Text('Know where to focus', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800, color: colors.onSurface)),
+      Text(
+        'Know where to focus',
+        style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+          fontWeight: FontWeight.w800,
+          color: colors.onSurface,
+        ),
+      ),
       const SizedBox(height: 6),
       Text(
         'Find courses that need attention.',
-        style: TextStyle(
-          fontSize: 12,
-          color: colors.onSurfaceVariant,
-        ),
+        style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant),
       ),
       const SizedBox(height: 18),
 
@@ -668,13 +673,145 @@ class _AcademicDashboardPageState extends State<AcademicDashboardPage> {
     ];
   }
 
+  
+  Color _readableRiskColour(String level) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    switch (level.toLowerCase()) {
+      case 'high':
+        return dark ? const Color(0xFFFFA0A5) : const Color(0xFFB83242);
+      case 'medium':
+        return dark ? const Color(0xFFFFCB82) : const Color(0xFF945B0F);
+      case 'low':
+        return dark ? const Color(0xFF8BDBAE) : const Color(0xFF187743);
+      default:
+        return Theme.of(context).colorScheme.onSurfaceVariant;
+    }
+  }
+
+  Widget _readableRiskPill(String label, String level) {
+    final accent = _readableRiskColour(level);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: accent,
+          fontWeight: FontWeight.w700,
+          fontSize: 12,
+        ),
+      ),
+    );
+  }
+
+  Widget _readableTimeTile(
+    String label,
+    String value,
+    IconData icon, {
+    required bool primary,
+  }) {
+    final colors = Theme.of(context).colorScheme;
+    final accent = primary ? colors.primary : colors.onSurfaceVariant;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(11),
+      decoration: BoxDecoration(
+        color: primary
+            ? colors.primary.withValues(alpha: 0.09)
+            : colors.surfaceContainerHighest.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Icon(icon, color: accent, size: 16),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    color: colors.onSurfaceVariant,
+                    fontSize: 12,
+                    height: 1.25,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          Text(
+            value,
+            style: TextStyle(
+              color: primary ? colors.primary : colors.onSurface,
+              fontSize: 19,
+              fontWeight: FontWeight.w700,
+              height: 1.2,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _readableScoreRow(String label, String value, IconData icon) {
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        children: [
+          Icon(icon, size: 17, color: colors.onSurfaceVariant),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: colors.onSurface,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget buildAcademicRisk() {
     final secondary = Theme.of(context).colorScheme.onSurfaceVariant;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        sectionTitle('Academic Risk & Study Hours', Icons.analytics_outlined),
+        Padding(
+          padding: const EdgeInsets.only(top: 5, bottom: 12),
+          child: Row(
+            children: [
+              Icon(
+                Icons.analytics_outlined,
+                color: Theme.of(context).colorScheme.primary,
+                size: 21,
+              ),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Academic Risk & Study Hours',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+        ),
         if (_visibleRiskRows.isEmpty) const Text('No matching courses found.'),
         ..._visibleRiskRows.map((assessment) {
           final risk = field(assessment, [
@@ -699,100 +836,137 @@ class _AcademicDashboardPageState extends State<AcademicDashboardPage> {
           return _modernCard(
             accent: accent,
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.auto_graph_rounded, color: accent),
-                    const SizedBox(width: 9),
-                    Expanded(
-                      child: Text(
-                        courseName(assessment),
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                        ),
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: accent.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(11),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 11,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: accent.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(30),
-                  ),
-                  child: Text(
-                    '$risk Academic Risk',
-                    style: TextStyle(
-                      color: accent,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _dataLabel(
-                        'Recommended study time',
-                        _friendlyHours(recommended),
+                      child: Icon(
+                        Icons.auto_graph_rounded,
+                        color: _readableRiskColour(risk),
+                        size: 21,
                       ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: _dataLabel(
-                        'Suggested weekly target',
-                        _friendlyHours(weekly),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            courseName(assessment),
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              height: 1.3,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          _readableRiskPill(
+                            _riskLevelOf(assessment) == 'Unassessed'
+                                ? 'Risk pending'
+                                : '$risk Academic Risk',
+                            risk,
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 15),
-                Divider(color: Theme.of(context).dividerColor),
+                const SizedBox(height: 13),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final base = _readableTimeTile(
+                      'Recommended time',
+                      _friendlyHours(recommended),
+                      Icons.schedule_outlined,
+                      primary: false,
+                    );
+                    final target = _readableTimeTile(
+                      'Weekly study target',
+                      _friendlyHours(weekly),
+                      Icons.event_available_outlined,
+                      primary: true,
+                    );
+                    if (constraints.maxWidth < 250 ||
+                        MediaQuery.textScalerOf(context).scale(1) > 1.3) {
+                      return Column(
+                        children: [base, const SizedBox(height: 8), target],
+                      );
+                    }
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: base),
+                        const SizedBox(width: 8),
+                        Expanded(child: target),
+                      ],
+                    );
+                  },
+                ),
                 const SizedBox(height: 9),
+                _readableScoreRow(
+                  'Study priority score',
+                  _friendlyNumber(priority),
+                  Icons.flag_outlined,
+                ),
+                _readableScoreRow(
+                  'Risk assessment score',
+                  _friendlyNumber(
+                    field(assessment, ['RiskScoreValue', 'risk_score'], ''),
+                  ),
+                  Icons.shield_outlined,
+                ),
+                const SizedBox(height: 2),
                 Text(
-                  'Study Priority Score: ${_friendlyNumber(priority)}',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
+                  'Priority is a planning score, not an exam mark.',
+                  style: TextStyle(
+                    color: secondary,
+                    fontSize: 11,
+                    height: 1.35,
                   ),
                 ),
-                const SizedBox(height: 5),
-                Text(
-                  'A planning score used to compare which subjects '
-                  'need attention earlier. It is not an exam mark.',
-                  style: TextStyle(color: secondary, fontSize: 11, height: 1.4),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Risk Assessment Score: ${_friendlyNumber(field(assessment, ['RiskScoreValue', 'risk_score'], ''))}',
-                  style: TextStyle(fontSize: 11, color: secondary),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    OutlinedButton.icon(
-                      onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute<void>(
-                          builder: (_) => AcademicExplanationPage(
-                            course: assessment,
-                            riskMode: true,
-                          ),
-                        ),
-                      ),
-                      icon: const Icon(Icons.analytics_outlined, size: 18),
-                      label: const Text('View Academic Insights'),
+                const SizedBox(height: 10),
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(44),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 9,
                     ),
-                  ],
+                    backgroundColor: Theme.of(
+                      context,
+                    ).colorScheme.primary.withValues(alpha: 0.04),
+                    side: BorderSide(
+                      color: Theme.of(context).colorScheme.outlineVariant,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                  ),
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => AcademicExplanationPage(
+                        course: assessment,
+                        riskMode: true,
+                      ),
+                    ),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.analytics_outlined, size: 18),
+                      SizedBox(width: 7),
+                      Expanded(child: Text('View Academic Insights')),
+                      Icon(Icons.chevron_right_rounded, size: 18),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -1098,7 +1272,7 @@ class _AcademicDashboardPageState extends State<AcademicDashboardPage> {
     );
   }
 
-  // UX_COMPACT_SEMESTER_METRICS_V1
+  
   Widget _analysisMetric(
     String label,
     String value,
@@ -1198,6 +1372,16 @@ class _AcademicDashboardPageState extends State<AcademicDashboardPage> {
 
   Widget _overviewCard({required String title, required Widget child}) {
     return Card(
+      margin: EdgeInsets.zero,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: Theme.of(
+            context,
+          ).colorScheme.outlineVariant.withValues(alpha: 0.65),
+        ),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(15),
         child: Column(
@@ -1260,25 +1444,28 @@ class _AcademicDashboardPageState extends State<AcademicDashboardPage> {
 
     return [
       if (!widget.embedded) ...[
-      const Text(
-        'Semester Overview',
-        style: TextStyle(fontSize: 23, fontWeight: FontWeight.bold),
-      ),
-      const SizedBox(height: 4),
-      Text(
-        'Track your academic performance.',
-        style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-      ),
-      const SizedBox(height: 16),
+        const Text(
+          'Semester Overview',
+          style: TextStyle(fontSize: 23, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Track your academic performance.',
+          style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+        ),
+        const SizedBox(height: 16),
       ],
 
       GridView.count(
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
         crossAxisCount: 2,
-        mainAxisExtent: 96.0 +
+        mainAxisExtent:
+            96.0 +
             (MediaQuery.textScalerOf(context).scale(14) - 14)
-                .clamp(0.0, 40.0).toDouble() * 4,
+                    .clamp(0.0, 40.0)
+                    .toDouble() *
+                4,
         mainAxisSpacing: 8,
         crossAxisSpacing: 8,
         children: [
@@ -1311,7 +1498,7 @@ class _AcademicDashboardPageState extends State<AcademicDashboardPage> {
 
       const SizedBox(height: 15),
 
-      // ANALYSIS_REAL_DATA_V2
+      
       _overviewCard(
         title: 'Academic Risk Distribution',
         child: assessments.isEmpty
@@ -1418,69 +1605,98 @@ class _AcademicDashboardPageState extends State<AcademicDashboardPage> {
                 style: TextStyle(color: scheme.onSurfaceVariant),
               )
             : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  for (final item in performance) ...[
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            '${item['name']}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                        ),
-                        Text(
-                          '${(item['percentage'] as double).round()}%',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
+                  Text(
+                    'Based on recorded assessment results.',
+                    style: TextStyle(
+                      color: scheme.onSurfaceVariant,
+                      fontSize: 12,
                     ),
-                    const SizedBox(height: 6),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: LinearProgressIndicator(
-                        value: (item['percentage'] as double) / 100,
-                        minHeight: 8,
-                        backgroundColor: scheme.surfaceContainerHighest,
+                  ),
+                  const SizedBox(height: 12),
+                  for (final item in performance)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 13),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '${item['name']}',
+                                  style: TextStyle(
+                                    color: scheme.onSurface,
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 13,
+                                    height: 1.35,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Text(
+                                '${(item['percentage'] as double).round()}%',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: scheme.primary,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 7),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: LinearProgressIndicator(
+                              value: (item['percentage'] as double) / 100,
+                              minHeight: 7,
+                              color: scheme.primary,
+                              backgroundColor: scheme.primary.withValues(
+                                alpha: 0.11,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 14),
-                  ],
                 ],
               ),
       ),
 
-      const SizedBox(height: 15),
-
-      const SizedBox(height: 15),
+      const SizedBox(height: 12),
       _overviewCard(
         title: 'Academic Risk',
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('High Risk: $highRisk   ·   Medium Risk: $mediumRisk'),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _readableRiskPill('High Risk: $highRisk', 'High'),
+                _readableRiskPill('Medium Risk: $mediumRisk', 'Medium'),
+              ],
+            ),
             const SizedBox(height: 10),
             OutlinedButton.icon(
-              onPressed: () {
-                showModalBottomSheet<void>(
-                  context: context,
-                  isScrollControlled: true,
-                  showDragHandle: true,
-                  builder: (context) => SafeArea(
-                    child: FractionallySizedBox(
-                      heightFactor: 0.75,
-                      child: ListView(
-                        padding: const EdgeInsets.all(16),
-                        children: [buildAcademicRisk()],
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(44),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(11),
+                ),
+              ),
+              onPressed:
+                  widget.onOpenRisk ??
+                  () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            const AcademicDashboardPage(riskOnly: true),
                       ),
-                    ),
-                  ),
-                );
-              },
+                    );
+                  },
               icon: const Icon(Icons.analytics_outlined),
               label: const Text('View Risk Details'),
             ),
@@ -1490,18 +1706,30 @@ class _AcademicDashboardPageState extends State<AcademicDashboardPage> {
 
       const SizedBox(height: 15),
 
-      ExpansionTile(
-        title: const Text('Detailed Academic Records'),
-        subtitle: const Text(
-          'Courses, exams, scores and study plans',
+      Card(
+        margin: EdgeInsets.zero,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(
+            color: scheme.outlineVariant.withValues(alpha: 0.65),
+          ),
         ),
-        children: [
-          buildCourses(),
+        child: ExpansionTile(
+          leading: Icon(Icons.folder_open_outlined, color: scheme.primary),
+          title: const Text(
+            'Detailed Academic Records',
+            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+          ),
+          subtitle: const Text('Courses, exams, scores and study plans'),
+          children: [
+            buildCourses(),
 
-          buildExams(),
-          buildScores(),
-          buildTimetables(),
-        ],
+            buildExams(),
+            buildScores(),
+            buildTimetables(),
+          ],
+        ),
       ),
       const SizedBox(height: 36),
     ];
@@ -1524,37 +1752,49 @@ class _AcademicDashboardPageState extends State<AcademicDashboardPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: UniReportPageBody(title: Text(widget.riskOnly ? 'Academic Risk' : 'Academic Analysis'),
-        showTitle: !widget.embedded, allowBack: !widget.embedded, controls: [
-          
-        ], child: loading
-          ? const UniReportSkeleton()
-          : error != null
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(error!, textAlign: TextAlign.center),
-                    const SizedBox(height: 12),
-                    ElevatedButton(
-                      onPressed: loadDashboard,
-                      child: const Text('Retry'),
-                    ),
-                  ],
+      body: UniReportPageBody(
+        title: Text(widget.riskOnly ? 'Academic Risk' : 'Academic Analysis'),
+        showTitle: !widget.embedded,
+        allowBack: !widget.embedded,
+        controls: [],
+        child: loading
+            ? const UniReportSkeleton()
+            : error != null
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(error!, textAlign: TextAlign.center),
+                      const SizedBox(height: 12),
+                      SessionLoginAction(
+                        error: error,
+                        fallback: ElevatedButton(
+                          onPressed: loadDashboard,
+                          child: const Text('Retry'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            : UniPullRefresh(
+                onRefresh: loadDashboard,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: EdgeInsets.fromLTRB(
+                    18,
+                    widget.riskOnly && widget.embedded ? 16 : 20,
+                    18,
+                    20,
+                  ),
+                  children: widget.riskOnly
+                      ? _riskOverviewWidgets()
+                      : _overviewWidgets(),
                 ),
               ),
-            )
-          : UniPullRefresh(
-              onRefresh: loadDashboard,
-              child: ListView(physics: const AlwaysScrollableScrollPhysics(), 
-                padding: EdgeInsets.fromLTRB(18, widget.riskOnly && widget.embedded ? 16 : 20, 18, 20),
-                children: widget.riskOnly
-                    ? _riskOverviewWidgets()
-                    : _overviewWidgets(),
-              ),
-            )),
+      ),
     );
   }
 }

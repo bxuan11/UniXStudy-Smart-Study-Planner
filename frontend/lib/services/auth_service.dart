@@ -1,8 +1,13 @@
+
+import 'notification_history_service.dart';
+import 'study_reminder_service.dart';
+import 'exam_day_notifications.dart';
 import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'fast_api_cache.dart';
+
 class AuthService {
   static const String baseUrl = 'http://127.0.0.1:8000';
   static const _storage = FlutterSecureStorage();
@@ -193,9 +198,22 @@ class AuthService {
 
   static Future<void> logout() async {
     FastApiCache.clear();
-    
+
+    try {
+      await NotificationHistoryService.clearUpcoming();
+    } catch (_) {
+      // No logged-in history or storage unavailable; continue sign-out.
+    }
     await _storage.delete(key: 'access_token');
+    
+    try {
+      await StudyReminderService.clearAll();
+    } catch (_) {
+      // Account sign-out must still finish when native notification cleanup fails.
+    }
     await _storage.delete(key: 'refresh_token');
+    // remove only exam notifications on logout.
+    await ExamDayNotifications.clearAll();
   }
 
   static Future<String> register({

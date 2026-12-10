@@ -303,7 +303,7 @@ class StudyTimetableService {
   // With goal: same engine + CGPA goal adjustment.
   // =========================================================
 
-  // UX_GOAL_PROCESS_V1: Explicit goal preview never saves a goal.
+  // Explicit goal preview never saves a goal.
   static Future<Map<String, dynamic>> recommendationPreview(
     Map<String, dynamic>? goal,
   ) async {

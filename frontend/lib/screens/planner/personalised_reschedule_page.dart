@@ -1,4 +1,4 @@
-// UX_REPORT_UI_V2
+
 import '../../theme/report_ui.dart';
 import '../../services/enrollment_service.dart';
 import '../../widgets/app_popup.dart';
@@ -402,7 +402,19 @@ class _PersonalisedReschedulePageState
       backgroundColor: (Theme.of(context).brightness == Brightness.dark
           ? const Color(0xFF111217)
           : const Color(0xFFF4F7FB)),
-      body: UniReportPageBody(title: Text('Personalised Rescheduling'), allowBack: true, controls: [], child: SafeArea(
+      body: UniReportPageBody(title: FittedBox(
+  fit: BoxFit.scaleDown,
+  alignment: Alignment.centerLeft,
+  child: Text(
+    'Personalised Rescheduling',
+    maxLines: 1,
+    softWrap: false,
+    style: TextStyle(
+      fontSize: 18,
+      fontWeight: FontWeight.w700,
+    ),
+  ),
+), allowBack: true, controls: [], child: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(20),
           child: Column(

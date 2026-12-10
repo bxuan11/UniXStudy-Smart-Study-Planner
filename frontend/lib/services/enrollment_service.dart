@@ -12,6 +12,9 @@ class EnrollmentService {
     String path, {
     Map<String, dynamic>? body,
     Map<String, String>? query,
+    
+    bool forceRefresh = false,
+    void Function(dynamic)? onCached,
   }) async {
     final token = await AuthService.getToken();
 
@@ -27,6 +30,8 @@ class EnrollmentService {
         path: path,
         body: body,
         query: query,
+        forceRefresh: forceRefresh,
+        onCached: onCached,
       );
     } on FastApiUnauthorizedException {
       await AuthService.logout();
@@ -44,8 +49,15 @@ class EnrollmentService {
   // 1. AVAILABLE MASTER COURSES
   // =========================================================
 
-  static Future<List<Map<String, dynamic>>> availableCourses() async {
-    final response = await request('GET', '/enrollment/available-courses');
+  
+  static Future<List<Map<String, dynamic>>> availableCourses({
+    bool includeOutline = false,
+  }) async {
+    final response = await request(
+      'GET',
+      '/enrollment/available-courses',
+      query: includeOutline ? {'include_outline': 'true'} : null,
+    );
 
     return toList(response);
   }
@@ -89,9 +101,11 @@ class EnrollmentService {
 
   static String enrollmentLabel(Map<String, dynamic> row) {
     final legacy = row['EnrollmentType']?.toString() ?? '';
-    final category = row['CourseType']?.toString() ??
+    final category =
+        row['CourseType']?.toString() ??
         (['Core', 'Elective'].contains(legacy) ? legacy : 'Not specified');
-    final attempt = row['StudyType']?.toString() ??
+    final attempt =
+        row['StudyType']?.toString() ??
         (['Resit', 'Repeat'].contains(legacy) ? legacy : 'Normal');
     return '$category · $attempt';
   }

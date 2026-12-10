@@ -1,4 +1,9 @@
-// UX_REPORT_UI_V2
+import '../../services/auth_service.dart';
+
+import '../../services/notification_history_service.dart';
+import '../../services/notification_template_service.dart';
+import '../../services/exam_notification_navigation.dart';
+
 import '../../theme/report_ui.dart';
 import '../../widgets/app_popup.dart';
 import 'dart:async';
@@ -14,13 +19,16 @@ import '../../services/focus_progress_store.dart';
 class FocusSessionPage extends StatefulWidget {
   final int sessionId;
   final String courseName;
+  
   final int durationMinutes;
+  final DateTime? entryDeadline;
 
   const FocusSessionPage({
     super.key,
     required this.sessionId,
     required this.courseName,
     required this.durationMinutes,
+    this.entryDeadline,
   });
 
   @override
@@ -49,10 +57,12 @@ class _FocusSessionPageState extends State<FocusSessionPage>
   bool busy = false;
   bool finished = false;
   bool autoPaused = false;
+  bool _progressReady = false;
+  bool _lastProgressSyncSucceeded = false;
   bool _autoCompletionAttempted = false;
   Future<void> _progressWrite = Future<void>.value();
 
-  // UX_FOCUS_AUTO_COMPLETION_V3
+  
   void _tryAutoCompletion() {
     if (!mounted ||
         busy ||
@@ -99,7 +109,7 @@ class _FocusSessionPageState extends State<FocusSessionPage>
   @override
   void initState() {
     super.initState();
-    // UX_FOCUS_RUNTIME_V4
+    
     debugPrint('UniXStudy Focus: V4 active (session ${widget.sessionId})');
     WidgetsBinding.instance.addObserver(this);
     _initialise();
@@ -119,6 +129,7 @@ class _FocusSessionPageState extends State<FocusSessionPage>
         );
         started = progress.started;
         finished = accumulated >= total;
+        _progressReady = true;
       });
 
       const androidSettings = AndroidInitializationSettings(
@@ -127,7 +138,10 @@ class _FocusSessionPageState extends State<FocusSessionPage>
 
       await notifications.initialize(
         const InitializationSettings(android: androidSettings),
-      );
+        onDidReceiveNotificationResponse: (response) {
+          ExamNotificationNavigation.receive(response.payload);
+        },
+      ); // UX_EXAM_REMINDER_POLISH_V1
 
       final android = notifications
           .resolvePlatformSpecificImplementation<
@@ -170,19 +184,37 @@ class _FocusSessionPageState extends State<FocusSessionPage>
     setState(() {});
   }
 
+  
+  int _notificationRevision = 0;
   Future<void> _notify() async {
+    final revision = ++_notificationRevision;
+    final state = finished
+        ? 'FocusFinished'
+        : running
+        ? 'FocusInProgress'
+        : 'FocusPaused';
     try {
-      final state = finished
-          ? 'Timer finished'
-          : running
-          ? 'Study session in progress'
-          : 'Paused';
-
+      final historyToken = await AuthService.getToken();
+      if (historyToken == null || historyToken.isEmpty) {
+        return;
+      }
+      final data = await NotificationTemplateService.get(
+        'focus/${widget.sessionId}?state=$state&remaining_seconds=${remaining.inSeconds}',
+      );
+      if (!mounted || revision != _notificationRevision || busy) {
+        return;
+      }
+      final item = data['Item'];
+      if (item is! Map) {
+        await notifications.cancel(notificationId);
+        return;
+      }
+      final body = item['Body'].toString();
       await notifications.show(
         notificationId,
-        'UniXStudy · $state',
-        '${widget.courseName} · ${formatDuration(remaining)} remaining',
-        const NotificationDetails(
+        item['Title'].toString(),
+        body,
+        NotificationDetails(
           android: AndroidNotificationDetails(
             'unixstudy_focus_v2',
             'UniXStudy Focus Session',
@@ -195,11 +227,74 @@ class _FocusSessionPageState extends State<FocusSessionPage>
             playSound: false,
             enableVibration: false,
             showWhen: false,
+            styleInformation: BigTextStyleInformation(body),
           ),
         ),
       );
-    } catch (e) {
-      debugPrint('Focus notification error: $e');
+      await NotificationHistoryService.shown(
+        id: notificationId,
+        title: item['Title'].toString(),
+        body: body,
+        payload: 'session:${widget.sessionId}',
+        type: state,
+        expectedToken: historyToken,
+      );
+      if (!mounted || revision != _notificationRevision || busy) {
+        // A newer state or page exit must not be overwritten by an old response.
+        if (!mounted || busy) {
+          await notifications.cancel(notificationId);
+        }
+      }
+    } catch (error) {
+      debugPrint('Focus notification template unavailable: $error');
+      if (mounted && revision == _notificationRevision) {
+        await notifications.cancel(notificationId);
+      }
+    }
+  }
+
+  Future<void> _showFinishedNotification() async {
+    try {
+      final historyToken = await AuthService.getToken();
+      if (historyToken == null || historyToken.isEmpty) {
+        return;
+      }
+      final data = await NotificationTemplateService.get(
+        'focus/${widget.sessionId}?state=FocusFinished&remaining_seconds=0',
+      );
+      if (!mounted) {
+        return;
+      }
+      final item = data['Item'];
+      if (item is! Map) {
+        return;
+      }
+      final body = item['Body'].toString();
+      await notifications.show(
+        88002,
+        item['Title'].toString(),
+        body,
+        NotificationDetails(
+          android: AndroidNotificationDetails(
+            'unixstudy_focus_finished_v1',
+            'Completed Focus Sessions',
+            importance: Importance.defaultImportance,
+            priority: Priority.defaultPriority,
+            visibility: NotificationVisibility.public,
+            styleInformation: BigTextStyleInformation(body),
+          ),
+        ),
+      );
+      await NotificationHistoryService.shown(
+        id: 88002,
+        title: item['Title'].toString(),
+        body: body,
+        payload: 'session:${widget.sessionId}',
+        type: 'FocusFinished',
+        expectedToken: historyToken,
+      );
+    } catch (error) {
+      debugPrint('Focus completion notification unavailable: $error');
     }
   }
 
@@ -207,6 +302,7 @@ class _FocusSessionPageState extends State<FocusSessionPage>
     final seconds = elapsed.inSeconds.clamp(0, total.inSeconds);
     final hasStarted = started;
     _progressWrite = _progressWrite.then((_) async {
+      _lastProgressSyncSucceeded = false;
       try {
         await FocusProgressStore.save(
           sessionId: widget.sessionId,
@@ -218,6 +314,7 @@ class _FocusSessionPageState extends State<FocusSessionPage>
           studiedSeconds: seconds,
           started: hasStarted,
         );
+        _lastProgressSyncSucceeded = true;
       } catch (e) {
         debugPrint('Unable to save focus progress: $e');
       }
@@ -226,7 +323,14 @@ class _FocusSessionPageState extends State<FocusSessionPage>
   }
 
   void _startOrResume() {
-    if (running || finished || busy) return;
+    if (running || finished || busy || !_progressReady) return;
+    final deadline = widget.entryDeadline;
+    if (deadline != null && !DateTime.now().isBefore(deadline)) {
+      _message(
+        'This study time has ended. Return to the timetable to reschedule.',
+      );
+      return;
+    }
 
     setState(() {
       started = true;
@@ -279,7 +383,7 @@ class _FocusSessionPageState extends State<FocusSessionPage>
   }
 
   Future<void> _endEarly() async {
-    if (busy) return;
+    if (busy || !_progressReady) return;
     _pause();
     if (finished) {
       _tryAutoCompletion();
@@ -327,16 +431,21 @@ class _FocusSessionPageState extends State<FocusSessionPage>
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 8),
+              Text(
+                'Remaining: ${formatDuration(remaining)}',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 8),
               const Text(
-                'Your progress will be saved. You can resume from the timetable before the scheduled end time.',
+                'Your progress will be saved. You can resume until the end minute has passed.',
                 textAlign: TextAlign.center,
               ),
             ],
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Continue Later'),
             ),
             FilledButton(
               style: FilledButton.styleFrom(
@@ -351,16 +460,51 @@ class _FocusSessionPageState extends State<FocusSessionPage>
       },
     );
 
-    if (confirm != true || !mounted) return;
-
-    await _saveFocusProgress();
-    await notifications.cancel(notificationId);
-
-    if (!mounted) return;
-
-    // Both choices return to Timetable without marking Completed.
-    // Progress remains saved for a future Resume.
-    Navigator.pop(context, false);
+    if (confirm == null || !mounted) return;
+    setState(() => busy = true);
+    try {
+      await _saveFocusProgress();
+      // Verify the local save before returning, even if the network failed.
+      final seconds = elapsed.inSeconds.clamp(0, total.inSeconds);
+      final saved = await FocusProgressStore.load(widget.sessionId);
+      if (saved.studiedSeconds < seconds || (started && !saved.started)) {
+        await FocusProgressStore.save(
+          sessionId: widget.sessionId,
+          studiedSeconds: seconds,
+          started: started,
+        );
+      }
+      if (!mounted) return;
+      if (!_lastProgressSyncSucceeded) {
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Progress saved on device'),
+            content: const Text(
+              'Server sync could not be confirmed. Your local study time is saved and will be retried when Focus is reopened.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('OK'),
+              ),
+            ],
+          ),
+        );
+      }
+      try {
+        await notifications.cancel(notificationId);
+      } catch (e) {
+        debugPrint('Focus notification cleanup: $e');
+      }
+      if (!mounted) return;
+      Navigator.pop(context, false);
+    } catch (e) {
+      _message('Unable to save study progress. Please retry End Early.');
+      debugPrint('End Early save: $e');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   Future<void> _complete() async {
@@ -395,6 +539,7 @@ class _FocusSessionPageState extends State<FocusSessionPage>
         throw StateError('Completion was not confirmed by the server.');
       }
       debugPrint('UniXStudy Focus: Completed confirmed by server');
+      unawaited(_showFinishedNotification());
       // A local cleanup error must not turn a saved completion into a failure.
       try {
         await FocusProgressStore.clear(widget.sessionId);
@@ -437,6 +582,8 @@ class _FocusSessionPageState extends State<FocusSessionPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _notificationRevision++;
+    unawaited(notifications.cancel(notificationId));
     timer?.cancel();
     if (running && runningSince != null) {
       accumulated += DateTime.now().difference(runningSince!);
@@ -513,302 +660,311 @@ class _FocusSessionPageState extends State<FocusSessionPage>
       child: Scaffold(
         backgroundColor: colors.surface,
 
-        body: UniReportPageBody(title: const Text('Focus Study Session'), allowBack: true, controls: [], child: SafeArea(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final diameter =
-                  (constraints.maxWidth - 110 < constraints.maxHeight * 0.36
-                          ? constraints.maxWidth - 110
-                          : constraints.maxHeight * 0.36)
-                      .clamp(140.0, 245.0)
-                      .toDouble();
+        body: UniReportPageBody(
+          title: const Text('Focus Study Session'),
+          allowBack: true,
+          controls: [],
+          child: SafeArea(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final diameter =
+                    (constraints.maxWidth - 110 < constraints.maxHeight * 0.36
+                            ? constraints.maxWidth - 110
+                            : constraints.maxHeight * 0.36)
+                        .clamp(140.0, 245.0)
+                        .toDouble();
 
-              return SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
 
-                child: Column(
-                  children: [
-                    Container(
-                      height: 44,
-                      width: 44,
-
-                      decoration: BoxDecoration(
-                        color: colors.primaryContainer,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-
-                      child: Icon(
-                        Icons.menu_book_rounded,
-                        color: colors.onPrimaryContainer,
-                        size: 25,
-                      ),
-                    ),
-
-                    const SizedBox(height: 7),
-
-                    Text(
-                      widget.courseName,
-                      textAlign: TextAlign.center,
-
-                      style: TextStyle(
-                        fontSize: 19,
-                        color: colors.onSurface,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-
-                    const SizedBox(height: 8),
-
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 6,
-                      ),
-
-                      decoration: BoxDecoration(
-                        color: colors.primary.withAlpha(22),
-                        borderRadius: BorderRadius.circular(30),
-                      ),
-
-                      child: Text(
-                        sessionLabel,
-                        style: TextStyle(
-                          color: colors.primary,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 6),
-
-                    GestureDetector(
-                      onPanStart: (_) {
-                        setState(() => _timerDragging = true);
-                      },
-
-                      onPanUpdate: (details) {
-                        setState(() {
-                          _timerTilt = (_timerTilt + details.delta.dx / 180)
-                              .clamp(-0.22, 0.22)
-                              .toDouble();
-
-                          _timerOffset =
-                              (_timerOffset + details.delta.dx * 0.25)
-                                  .clamp(-18.0, 18.0)
-                                  .toDouble();
-                        });
-                      },
-
-                      onPanEnd: (_) {
-                        setState(() {
-                          _timerDragging = false;
-                          _timerTilt = 0;
-                          _timerOffset = 0;
-                        });
-                      },
-
-                      onPanCancel: () {
-                        setState(() {
-                          _timerDragging = false;
-                          _timerTilt = 0;
-                          _timerOffset = 0;
-                        });
-                      },
-
-                      child: AnimatedContainer(
-                        duration: _timerDragging
-                            ? Duration.zero
-                            : const Duration(milliseconds: 750),
-
-                        curve: Curves.elasticOut,
-
-                        transformAlignment: Alignment.center,
-
-                        transform: Matrix4.identity()
-                          ..translateByDouble(_timerOffset, 0, 0, 1)
-                          ..rotateZ(_timerTilt),
-
-                        width: diameter,
-                        height: diameter,
-
-                        padding: const EdgeInsets.all(12),
+                  child: Column(
+                    children: [
+                      Container(
+                        height: 44,
+                        width: 44,
 
                         decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: colors.primary.withAlpha(12),
+                          color: colors.primaryContainer,
+                          borderRadius: BorderRadius.circular(20),
                         ),
 
-                        child: Stack(
-                          alignment: Alignment.center,
+                        child: Icon(
+                          Icons.menu_book_rounded,
+                          color: colors.onPrimaryContainer,
+                          size: 25,
+                        ),
+                      ),
 
-                          children: [
-                            SizedBox.expand(
-                              child: CircularProgressIndicator(
-                                value: progress,
-                                strokeWidth: 11,
-                                strokeCap: StrokeCap.round,
-                                backgroundColor: colors.primary.withAlpha(35),
-                                color: colors.primary,
+                      const SizedBox(height: 7),
+
+                      Text(
+                        widget.courseName,
+                        textAlign: TextAlign.center,
+
+                        style: TextStyle(
+                          fontSize: 19,
+                          color: colors.onSurface,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+
+                      const SizedBox(height: 8),
+
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 6,
+                        ),
+
+                        decoration: BoxDecoration(
+                          color: colors.primary.withAlpha(22),
+                          borderRadius: BorderRadius.circular(30),
+                        ),
+
+                        child: Text(
+                          sessionLabel,
+                          style: TextStyle(
+                            color: colors.primary,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+
+                      const SizedBox(height: 6),
+
+                      GestureDetector(
+                        onPanStart: (_) {
+                          setState(() => _timerDragging = true);
+                        },
+
+                        onPanUpdate: (details) {
+                          setState(() {
+                            _timerTilt = (_timerTilt + details.delta.dx / 180)
+                                .clamp(-0.22, 0.22)
+                                .toDouble();
+
+                            _timerOffset =
+                                (_timerOffset + details.delta.dx * 0.25)
+                                    .clamp(-18.0, 18.0)
+                                    .toDouble();
+                          });
+                        },
+
+                        onPanEnd: (_) {
+                          setState(() {
+                            _timerDragging = false;
+                            _timerTilt = 0;
+                            _timerOffset = 0;
+                          });
+                        },
+
+                        onPanCancel: () {
+                          setState(() {
+                            _timerDragging = false;
+                            _timerTilt = 0;
+                            _timerOffset = 0;
+                          });
+                        },
+
+                        child: AnimatedContainer(
+                          duration: _timerDragging
+                              ? Duration.zero
+                              : const Duration(milliseconds: 750),
+
+                          curve: Curves.elasticOut,
+
+                          transformAlignment: Alignment.center,
+
+                          transform: Matrix4.identity()
+                            ..translateByDouble(_timerOffset, 0, 0, 1)
+                            ..rotateZ(_timerTilt),
+
+                          width: diameter,
+                          height: diameter,
+
+                          padding: const EdgeInsets.all(12),
+
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: colors.primary.withAlpha(12),
+                          ),
+
+                          child: Stack(
+                            alignment: Alignment.center,
+
+                            children: [
+                              SizedBox.expand(
+                                child: CircularProgressIndicator(
+                                  value: progress,
+                                  strokeWidth: 11,
+                                  strokeCap: StrokeCap.round,
+                                  backgroundColor: colors.primary.withAlpha(35),
+                                  color: colors.primary,
+                                ),
                               ),
-                            ),
 
-                            Column(
-                              mainAxisSize: MainAxisSize.min,
+                              Column(
+                                mainAxisSize: MainAxisSize.min,
 
-                              children: [
-                                _FocusPlant(
-                                  progress: progress,
-                                  size: diameter < 180 ? 32 : diameter * .30,
-                                ),
-
-                                const SizedBox(height: 6),
-
-                                Text(
-                                  formatDuration(remaining),
-
-                                  style: TextStyle(
-                                    fontSize: 37,
-                                    fontWeight: FontWeight.bold,
-                                    color: colors.onSurface,
-                                    letterSpacing: -1.5,
+                                children: [
+                                  _FocusPlant(
+                                    progress: progress,
+                                    size: diameter < 180 ? 32 : diameter * .30,
                                   ),
-                                ),
 
-                                Text(
-                                  'Remaining Time',
-                                  style: TextStyle(
-                                    color: colors.onSurfaceVariant,
+                                  const SizedBox(height: 6),
+
+                                  Text(
+                                    formatDuration(remaining),
+
+                                    style: TextStyle(
+                                      fontSize: 37,
+                                      fontWeight: FontWeight.bold,
+                                      color: colors.onSurface,
+                                      letterSpacing: -1.5,
+                                    ),
                                   ),
-                                ),
 
-                                const SizedBox(height: 7),
+                                  Text(
+                                    'Remaining Time',
+                                    style: TextStyle(
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                  ),
 
-                                SizedBox(
-                                  width: diameter * 0.40,
+                                  const SizedBox(height: 7),
 
-                                  child: ClipRRect(
-                                    borderRadius: BorderRadius.circular(8),
+                                  SizedBox(
+                                    width: diameter * 0.40,
 
-                                    child: LinearProgressIndicator(
-                                      value: progress,
-                                      minHeight: 5,
-                                      color: colors.primary,
-                                      backgroundColor: colors.primary.withAlpha(
-                                        25,
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(8),
+
+                                      child: LinearProgressIndicator(
+                                        value: progress,
+                                        minHeight: 5,
+                                        color: colors.primary,
+                                        backgroundColor: colors.primary
+                                            .withAlpha(25),
                                       ),
                                     ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+
+                      const SizedBox(height: 6),
+
+                      Text(
+                        'Gently drag the timer',
+                        style: TextStyle(
+                          color: colors.onSurfaceVariant,
+                          fontSize: 11,
+                        ),
+                      ),
+
+                      const SizedBox(height: 6),
+
+                      Row(
+                        children: [
+                          metric('Active Study Time', formatDuration(elapsed)),
+
+                          const SizedBox(width: 12),
+
+                          metric(
+                            'Session Goal',
+                            '${widget.durationMinutes} min',
+                          ),
+                        ],
+                      ),
+
+                      const SizedBox(height: 6),
+
+                      SizedBox(
+                        width: double.infinity,
+
+                        child: FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: colors.primary,
+                            foregroundColor: colors.onPrimary,
+
+                            padding: const EdgeInsets.symmetric(vertical: 17),
+
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
                             ),
-                          ],
-                        ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 6),
-
-                    Text(
-                      'Gently drag the timer',
-                      style: TextStyle(
-                        color: colors.onSurfaceVariant,
-                        fontSize: 11,
-                      ),
-                    ),
-
-                    const SizedBox(height: 6),
-
-                    Row(
-                      children: [
-                        metric('Active Study Time', formatDuration(elapsed)),
-
-                        const SizedBox(width: 12),
-
-                        metric('Session Goal', '${widget.durationMinutes} min'),
-                      ],
-                    ),
-
-                    const SizedBox(height: 6),
-
-                    SizedBox(
-                      width: double.infinity,
-
-                      child: FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: colors.primary,
-                          foregroundColor: colors.onPrimary,
-
-                          padding: const EdgeInsets.symmetric(vertical: 17),
-
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
                           ),
-                        ),
 
-                        onPressed: busy
-                            ? null
-                            : finished
-                            ? _complete
-                            : running
-                            ? () => _pause()
-                            : _startOrResume,
-
-                        icon: Icon(
-                          finished
-                              ? Icons.check_circle_outline
-                              : running
-                              ? Icons.pause_rounded
-                              : Icons.play_arrow_rounded,
-                        ),
-
-                        label: Text(
-                          busy
-                              ? 'Saving progress...'
+                          onPressed: busy || !_progressReady
+                              ? null
                               : finished
-                              ? 'Confirm Completion'
+                              ? _complete
                               : running
-                              ? 'Pause Session'
-                              : started
-                              ? 'Resume Session'
-                              : 'Start Session',
-                        ),
-                      ),
-                    ),
+                              ? () => _pause()
+                              : _startOrResume,
 
-                    const SizedBox(height: 14),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed: busy || finished ? null : _endEarly,
+                          icon: Icon(
+                            finished
+                                ? Icons.check_circle_outline
+                                : running
+                                ? Icons.pause_rounded
+                                : Icons.play_arrow_rounded,
+                          ),
 
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: colors.error,
-                          side: BorderSide(color: colors.error),
-
-                          padding: const EdgeInsets.symmetric(vertical: 15),
-
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
+                          label: Text(
+                            busy
+                                ? 'Saving progress...'
+                                : finished
+                                ? 'Confirm Completion'
+                                : running
+                                ? 'Pause Session'
+                                : started
+                                ? 'Resume Session'
+                                : 'Start Session',
                           ),
                         ),
-
-                        icon: const Icon(Icons.stop_circle_outlined),
-
-                        label: const Text('End Early'),
                       ),
-                    ),
-                  ],
-                ),
-              );
-            },
+
+                      const SizedBox(height: 14),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: busy || finished || !_progressReady
+                              ? null
+                              : _endEarly,
+
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: colors.error,
+                            side: BorderSide(color: colors.error),
+
+                            padding: const EdgeInsets.symmetric(vertical: 15),
+
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+
+                          icon: const Icon(Icons.stop_circle_outlined),
+
+                          label: const Text('End Early'),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
           ),
-        )),
+        ),
       ),
     );
   }
 }
 
-// UX_FOCUS_SUCCESS_PAGE_V1
+
 class _FocusSuccessPage extends StatelessWidget {
   final String courseName;
   final String studyTime;
@@ -978,8 +1134,8 @@ class _FocusSuccessPage extends StatelessWidget {
   }
 }
 
-// UX_FOCUS_GROWTH_AUTO_V1
-// UX_FOCUS_GROWTH_VISIBLE_V2
+
+
 class _FocusPlant extends StatelessWidget {
   final double progress;
   final double size;

@@ -443,7 +443,7 @@ async def admin_ui_delete(
     )
 
 
-# ADMIN_SELF_PROFILE_V1
+
 
 from pydantic import BaseModel, Field
 
@@ -946,7 +946,7 @@ def portal_administrator_count(request: Request):
 import re
 
 
-# ADMIN_ROUTE_PRIORITY_V1
+
 
 # Specific routes must be registered before
 # the generic /admin/{page} route.
@@ -1486,7 +1486,7 @@ router.routes[:] = security_routes + [
 # ADMIN_LOGIN_SECURITY_V2_END
 
 
-# OPTIONAL_FIRST_LOGIN_V1
+
 
 class LoginLockInput(BaseModel):
 
@@ -1581,7 +1581,12 @@ async def catalogue_proxy(
     record_id=None
 ):
 
+    
+    if resource == "university-search" and method != "GET":
+        raise HTTPException(405, "Method not allowed.")
+
     if resource not in (
+        "university-search",
         "universities",
         "programmes",
         "programme-courses",
@@ -1702,6 +1707,9 @@ async def catalogue_proxy(
         path += f"/{record_id}"
 
     params = {}
+
+    if resource == "university-search" and method == "GET":
+        params["q"] = request.query_params.get("q", "")
 
     if resource == "programmes" and method == "GET":
 
@@ -1852,7 +1860,7 @@ router.routes[:] = catalogue_routes + [
 
 
 
-# CATALOGUE_HIERARCHY_WEB_V1
+
 
 @router.get(
     "/admin/ui/catalogue/programme-courses/{programme_id}"

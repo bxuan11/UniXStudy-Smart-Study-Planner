@@ -1,4 +1,4 @@
-// UX_REPORT_UI_V2
+
 import '../../theme/report_ui.dart';
 import 'package:flutter/material.dart';
 import '../../services/study_timetable_service.dart';
@@ -87,7 +87,7 @@ class _AcademicExplanationPageState extends State<AcademicExplanationPage> {
       ),
     ),
   );
-  // UX_ACADEMIC_INSIGHTS_V2
+  
 
   String _insightNumber(dynamic value) {
     final n = double.tryParse(value?.toString() ?? '');
@@ -214,6 +214,144 @@ class _AcademicExplanationPageState extends State<AcademicExplanationPage> {
     );
   }
 
+  
+  Widget _explanationPanel({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required List<Widget> children,
+  }) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: colors.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        key: PageStorageKey<String>('insight-$title'),
+        initiallyExpanded: false,
+        tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+        childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 15),
+        shape: const Border(),
+        collapsedShape: const Border(),
+        leading: Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(
+            color: colors.primaryContainer,
+            borderRadius: BorderRadius.circular(11),
+          ),
+          child: Icon(icon, size: 21, color: colors.onPrimaryContainer),
+        ),
+        title: Text(
+          title,
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+        ),
+        subtitle: Text(
+          subtitle,
+          style: TextStyle(
+            fontSize: 12,
+            height: 1.35,
+            color: colors.onSurfaceVariant,
+          ),
+        ),
+        expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    );
+  }
+
+  Widget _explanationNote(String message, {Color? accent}) {
+    final colors = Theme.of(context).colorScheme;
+    final ink = accent ?? colors.primary;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: ink.withValues(alpha: .08),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(
+        message,
+        style: TextStyle(fontSize: 12, height: 1.5, color: colors.onSurface),
+      ),
+    );
+  }
+
+  Widget _riskContribution(
+    String title,
+    dynamic raw,
+    double maxPoints,
+    String explanation,
+  ) {
+    final colors = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final points = double.tryParse(raw?.toString() ?? '');
+    final valid = points != null && points.isFinite && points >= 0;
+    final fraction = valid
+        ? (points / maxPoints).clamp(0.0, 1.0).toDouble()
+        : 0.0;
+    final accent = fraction >= .7
+        ? (dark ? Colors.red.shade300 : Colors.red.shade700)
+        : fraction >= .4
+        ? (dark ? Colors.amber.shade300 : Colors.orange.shade800)
+        : (dark ? Colors.green.shade300 : Colors.green.shade700);
+    return Padding(
+      padding: const EdgeInsets.only(top: 13, bottom: 3),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                valid
+                    ? '${_insightNumber(points)} / ${_insightNumber(maxPoints)}'
+                    : 'Not available',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: valid ? accent : colors.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+          if (valid) ...[
+            const SizedBox(height: 7),
+            LinearProgressIndicator(
+              value: fraction,
+              minHeight: 6,
+              color: accent,
+              borderRadius: BorderRadius.circular(8),
+              backgroundColor: colors.surfaceContainerHighest,
+            ),
+          ],
+          const SizedBox(height: 5),
+          Text(
+            explanation,
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.4,
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   List<Widget> _insightContent(Map<String, dynamic> data) {
     final colors = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
@@ -265,7 +403,25 @@ class _AcademicExplanationPageState extends State<AcademicExplanationPage> {
         ? Map<String, dynamic>.from(data['RiskBreakdown'] as Map)
         : <String, dynamic>{};
 
+    final missedCount = double.tryParse(
+      breakdown['UnresolvedMissedCount']?.toString() ?? '',
+    );
+    final appliedPenalty = double.tryParse(
+      breakdown['AppliedMissedPenalty']?.toString() ?? '',
+    );
     final actions = <Widget>[];
+
+    if (missedCount != null &&
+        missedCount > 0 &&
+        (recovery == null || recovery <= 0)) {
+      actions.add(
+        _insightAction(
+          Icons.update_rounded,
+          'Review missed sessions',
+          'You have ${_insightNumber(missedCount)} unresolved missed attempts. Open your planner to review recovery options.',
+        ),
+      );
+    }
 
     if (quiz != null && quiz < 60) {
       actions.add(
@@ -360,7 +516,13 @@ class _AcademicExplanationPageState extends State<AcademicExplanationPage> {
             const SizedBox(height: 6),
             Text(
               '${_insightNumber(data['CreditHours'])} credits'
-              ' | Exam in ${_insightNumber(days)} days',
+              ' | ${days == null
+                  ? 'Exam date not available'
+                  : days == 0
+                  ? 'Exam today'
+                  : days < 0
+                  ? 'Exam date passed'
+                  : 'Exam in ${_insightNumber(days)} days'}',
               style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant),
             ),
           ],
@@ -503,11 +665,11 @@ class _AcademicExplanationPageState extends State<AcademicExplanationPage> {
       ),
 
       _insightCard([
-        _insightHeading('Your Results'),
+        _insightHeading('Recorded Assessment Results'),
         for (final item in <String, String>{
           'QuizAverage': 'Average Quiz Score',
           'MidtermAverage': 'Average Midterm Score',
-          'LatestScoreAverage': 'Average Score',
+          'LatestScoreAverage': 'Overall Recorded Average',
         }.entries) ...[
           _insightRow(item.value, percent(item.key)),
           if (number(item.key) != null)
@@ -517,7 +679,9 @@ class _AcademicExplanationPageState extends State<AcademicExplanationPage> {
                 value: (number(item.key)! / 100).clamp(0.0, 1.0).toDouble(),
                 minHeight: 5,
                 borderRadius: BorderRadius.circular(8),
-                color: number(item.key)! < 60 ? riskColor : colors.primary,
+                color: number(item.key)! < 60
+                    ? (dark ? Colors.amber.shade300 : Colors.orange.shade800)
+                    : colors.primary,
                 backgroundColor: colors.surfaceContainerHighest,
               ),
             ),
@@ -525,111 +689,321 @@ class _AcademicExplanationPageState extends State<AcademicExplanationPage> {
       ]),
 
       if (actions.isNotEmpty)
-        _insightCard([_insightHeading('How to Improve'), ...actions]),
+        _insightCard([_insightHeading('What You Can Do Next'), ...actions]),
 
-      _insightCard([
-        ExpansionTile(
-          tilePadding: EdgeInsets.zero,
-          childrenPadding: EdgeInsets.zero,
-          leading: Icon(Icons.calculate_outlined, color: colors.primary),
-          title: const Text(
-            'How it works',
-            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-          ),
-          subtitle: const Text(
-            'Understand your results',
-            style: TextStyle(fontSize: 11),
-          ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(2, 5, 2, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Divider(),
-            _insightHeading('Your Risk Score'),
-            _insightRow(
-              'Total Risk Score',
-              '${_insightNumber(riskScore)} / 100',
+            const Text(
+              'Understand Your Plan',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
             ),
-            _insightRow(
-              'Risk from Quiz Results',
-              '${_insightNumber(breakdown['QuizRisk'])} / 30',
-            ),
-            _insightRow(
-              'Risk from Midterm Results',
-              '${_insightNumber(breakdown['MidtermRisk'])} / 35',
-            ),
-            _insightRow(
-              'Risk from Upcoming Exam',
-              '${_insightNumber(breakdown['UrgencyRisk'])} / 20',
-            ),
-            _insightRow(
-              'Risk from Low Study Time',
-              '${_insightNumber(breakdown['EffortRisk'])} / 15',
-            ),
-            _insightRow(
-              'Study Priority',
-              _insightNumber(data['PriorityScore']),
-            ),
-            for (final entry in data.entries)
-              if ([
-                    'WeightedRiskLevel',
-                    'WeightedClassification',
-                    'RiskDecisionReason',
-                    'EarlyRiskReason',
-                    'RiskReason',
-                  ].contains(entry.key) &&
-                  entry.value != null)
-                _insightRow(
-                  entry.key.replaceAllMapped(
-                    RegExp(r'([a-z])([A-Z])'),
-                    (m) => '${m[1]} ${m[2]}',
-                  ),
-                  entry.value.toString(),
-                ),
-            const Divider(),
-            _insightHeading('Your Study Time'),
-            _insightRow('Course Credits', _insightNumber(data['CreditHours'])),
-            _insightRow('Average Score', percent('LatestScoreAverage')),
-            _insightRow('Recommended Study Time', _insightDuration(base)),
-            if (recovery != null)
-              _insightRow(
-                'Extra Time for Missed Sessions',
-                _insightDuration(recovery),
+            const SizedBox(height: 4),
+            Text(
+              'See why your risk level and study target were recommended.',
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.4,
+                color: colors.onSurfaceVariant,
               ),
-            if (goal != null)
-              _insightRow('Extra Time for Your Goal', _insightDuration(goal)),
-            _insightRow('Total Weekly Study Time', _insightDuration(suggested)),
-            if (data['Reasons'] is List)
-              for (final reason in data['Reasons'] as List)
-                Padding(
-                  padding: const EdgeInsets.only(top: 7),
-                  child: Text(
-                    reason.toString(),
-                    style: const TextStyle(fontSize: 12, height: 1.4),
-                  ),
-                ),
+            ),
           ],
         ),
-      ]),
+      ),
+      _explanationPanel(
+        title: 'Why is this my risk level?',
+        subtitle: 'See which factors affect your risk',
+        icon: Icons.shield_outlined,
+        children: [
+          _explanationNote(
+            'A higher risk score means more academic risk. These bars show risk points, not exam marks. A fuller bar means more of the factor’s available risk points.',
+          ),
+          _riskContribution(
+            'Quiz results',
+            breakdown['QuizRisk'],
+            30,
+            'Lower quiz marks can increase your risk.',
+          ),
+          _riskContribution(
+            'Midterm results',
+            breakdown['MidtermRisk'],
+            35,
+            'Lower midterm marks can increase your risk.',
+          ),
+          _riskContribution(
+            'Exam countdown',
+            breakdown['UrgencyRisk'],
+            20,
+            'An approaching exam can increase the need for revision.',
+          ),
+          _riskContribution(
+            'Study time',
+            breakdown['EffortRisk'],
+            15,
+            'Insufficient study time can increase your risk.',
+          ),
+          if (missedCount != null && missedCount > 0) ...[
+            const SizedBox(height: 14),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: colors.error.withValues(alpha: .07),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        color: colors.error,
+                        size: 19,
+                      ),
+                      const SizedBox(width: 7),
+                      Expanded(
+                        child: Text(
+                          'Missed study sessions',
+                          style: TextStyle(
+                            color: colors.error,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  _insightRow(
+                    'Unresolved missed attempts',
+                    _insightNumber(missedCount),
+                  ),
+                  if (appliedPenalty != null)
+                    _insightRow(
+                      'Extra risk points',
+                      '+${_insightNumber(appliedPenalty)}',
+                    ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Use Auto Adjust in your planner to review missed sessions. Completing recovery sessions can reduce the penalty.',
+                    style: TextStyle(fontSize: 12, height: 1.45),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (riskScore != null) ...[
+            const SizedBox(height: 12),
+            _insightRow(
+              'Final risk score',
+              '${_insightNumber(riskScore)} / 100',
+            ),
+            Text(
+              'The final score uses the system’s risk rules and applicable penalties.',
+              style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant),
+            ),
+          ],
+        ],
+      ),
+      _explanationPanel(
+        title: 'Why these study hours?',
+        subtitle: 'Understand your weekly study target',
+        icon: Icons.schedule_outlined,
+        children: [
+          _explanationNote(
+            'Your study target is based on the course information, academic results and applicable study adjustments.',
+          ),
+          const SizedBox(height: 8),
+          _insightRow('Recommended study time', _insightDuration(base)),
+          if (recovery != null)
+            _insightRow(
+              'Extra time for missed sessions',
+              _insightDuration(recovery),
+            ),
+          if (goal != null)
+            _insightRow('Extra time for your goal', _insightDuration(goal)),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(13),
+            decoration: BoxDecoration(
+              color: colors.primaryContainer,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Weekly study target',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: colors.onPrimaryContainer,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  _insightDuration(suggested),
+                  style: TextStyle(
+                    fontSize: 23,
+                    fontWeight: FontWeight.w800,
+                    color: colors.onPrimaryContainer,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (goal != null && goal > 0) ...[
+            const SizedBox(height: 10),
+            _explanationNote(
+              'Extra revision can still be recommended even when your estimated GPA meets your goal. Predicted grades are not official results.',
+            ),
+          ],
+          if (breakdown['PreferredStudyPeriod'] != null) ...[
+            const SizedBox(height: 10),
+            _insightAction(
+              Icons.wb_sunny_outlined,
+              'Suggested study period',
+              breakdown['PreferredStudyPeriod'].toString(),
+            ),
+          ],
+        ],
+      ),
+      _explanationPanel(
+        title: 'Detailed calculations',
+        subtitle: 'Risk points, planning rules and formulas',
+        icon: Icons.calculate_outlined,
+        children: [
+          _explanationNote(
+            'These are the detailed values returned by the system. Study priority is a planning score, not an exam mark.',
+          ),
+          const SizedBox(height: 12),
+          const Divider(),
+          _insightHeading('Your Risk Score'),
+          _insightRow('Total Risk Score', '${_insightNumber(riskScore)} / 100'),
+          
+          if (breakdown['MissedPenalty'] != null) ...[
+            _insightRow(
+              'Base Risk Score',
+              '${_insightNumber(breakdown['BaseRiskScore'])} / 100',
+            ),
+            _insightRow(
+              'Unresolved Missed Attempts',
+              _insightNumber(breakdown['UnresolvedMissedCount']),
+            ),
+            _insightRow(
+              'Missed Session Penalty',
+              '+${_insightNumber(breakdown['MissedPenalty'])} points',
+            ),
+            _insightRow(
+              'Applied Penalty',
+              '+${_insightNumber(breakdown['AppliedMissedPenalty'])} points',
+            ),
+            if ((double.tryParse('${breakdown['UnresolvedMissedCount']}') ??
+                    0) >
+                0)
+              const Text(
+                'Complete recovery sessions to reduce the missed-session penalty. Use Auto Adjust in the timetable.',
+              ),
+            if (breakdown['PreferredStudyPeriod'] != null)
+              _insightRow(
+                'Suggested Study Period',
+                breakdown['PreferredStudyPeriod'].toString(),
+              ),
+          ],
+          _insightRow(
+            'Risk from Quiz Results',
+            '${_insightNumber(breakdown['QuizRisk'])} / 30',
+          ),
+          _insightRow(
+            'Risk from Midterm Results',
+            '${_insightNumber(breakdown['MidtermRisk'])} / 35',
+          ),
+          _insightRow(
+            'Risk from Upcoming Exam',
+            '${_insightNumber(breakdown['UrgencyRisk'])} / 20',
+          ),
+          _insightRow(
+            'Risk from Low Study Time',
+            '${_insightNumber(breakdown['EffortRisk'])} / 15',
+          ),
+          _insightRow('Study Priority', _insightNumber(data['PriorityScore'])),
+          for (final entry in data.entries)
+            if ([
+                  'WeightedRiskLevel',
+                  'WeightedClassification',
+                  'RiskDecisionReason',
+                  'EarlyRiskReason',
+                  'RiskReason',
+                ].contains(entry.key) &&
+                entry.value != null)
+              _insightRow(
+                entry.key.replaceAllMapped(
+                  RegExp(r'([a-z])([A-Z])'),
+                  (m) => '${m[1]} ${m[2]}',
+                ),
+                entry.value.toString(),
+              ),
+          const Divider(),
+          _insightHeading('Your Study Time'),
+          _insightRow('Course Credits', _insightNumber(data['CreditHours'])),
+          _insightRow('Average Score', percent('LatestScoreAverage')),
+          _insightRow('Recommended Study Time', _insightDuration(base)),
+          if (recovery != null)
+            _insightRow(
+              'Extra Time for Missed Sessions',
+              _insightDuration(recovery),
+            ),
+          if (goal != null)
+            _insightRow('Extra Time for Your Goal', _insightDuration(goal)),
+          _insightRow('Total Weekly Study Time', _insightDuration(suggested)),
+          if (data['Reasons'] is List)
+            for (final reason in data['Reasons'] as List)
+              Padding(
+                padding: const EdgeInsets.only(top: 7),
+                child: Text(
+                  reason.toString(),
+                  style: const TextStyle(fontSize: 12, height: 1.4),
+                ),
+              ),
+        ],
+      ),
     ];
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: UniReportPageBody(title: Text('Academic Insights'), allowBack: true, controls: [], child: UniPullRefresh(
-        onRefresh: refresh,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(16),
-          children: [
-            ..._insightContent(Map<String, dynamic>.from(row)),
-            FilledButton.icon(
-              onPressed: () => Navigator.pushNamed(context, '/timetable'),
-              icon: const Icon(Icons.calendar_month_outlined),
-              label: const Text('Open Study Planner'),
-            ),
-            const SizedBox(height: 16),
-          ],
+      body: UniReportPageBody(
+        title: Text('Academic Insights'),
+        allowBack: true,
+        controls: [],
+        child: UniPullRefresh(
+          onRefresh: refresh,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (loading) const LinearProgressIndicator(minHeight: 2),
+              if (error != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: _explanationNote(
+                    error!,
+                    accent: Theme.of(context).colorScheme.error,
+                  ),
+                ),
+              ..._insightContent(Map<String, dynamic>.from(row)),
+              FilledButton.icon(
+                onPressed: () => Navigator.pushNamed(context, '/timetable'),
+                icon: const Icon(Icons.calendar_month_outlined),
+                label: const Text('Open Study Planner'),
+              ),
+              const SizedBox(height: 16),
+            ],
+          ),
         ),
-      )),
+      ),
     );
   }
 }

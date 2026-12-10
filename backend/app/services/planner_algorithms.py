@@ -571,7 +571,7 @@ def suggest_rescheduled_slot(
     }
 
 
-# EARLY_RISK_RULE_V1: provisional pass threshold, pending validation.
+# provisional pass threshold, pending validation.
 def classify_early_risk(weighted_level, quiz_average, midterm_average, pass_mark=50.0):
     if quiz_average is not None and midterm_average is not None:
         if quiz_average < pass_mark and midterm_average < pass_mark:

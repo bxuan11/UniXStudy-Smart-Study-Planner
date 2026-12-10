@@ -1,3 +1,4 @@
+import 'exam_notification_navigation.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -19,6 +20,9 @@ class AcademicRiskAlertService {
       const InitializationSettings(
         android: AndroidInitializationSettings('ic_unixstudy_notification'),
       ),
+      
+      onDidReceiveNotificationResponse: (response) =>
+          ExamNotificationNavigation.receive(response.payload),
     );
     final android = _plugin
         .resolvePlatformSpecificImplementation<
@@ -105,7 +109,7 @@ class AcademicRiskAlertService {
           _id,
           data['Title']?.toString() ?? 'High Risk Alert',
           notice['Message'].toString(),
-          // UX_RISK_BIG_TEXT_V2
+          
           NotificationDetails(
             android: AndroidNotificationDetails(
               'unixstudy_academic_risk_v1',

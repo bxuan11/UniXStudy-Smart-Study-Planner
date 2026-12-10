@@ -19,7 +19,7 @@ class _RegisterPageState extends State<RegisterPage> {
   final _name = TextEditingController();
   final _email = TextEditingController();
 
-  // UNIXSTUDY_EMAIL_FOCUS_VALIDATION_V2
+  
   final _emailFocus = FocusNode();
   bool _emailTouched = false;
   final _password = TextEditingController();
@@ -44,7 +44,7 @@ class _RegisterPageState extends State<RegisterPage> {
   bool _hideRegisterPassword = true;
   bool _registering = false;
 
-  // PASSWORD_ERROR_AFTER_SUBMIT_V2
+  
   bool _passwordSubmitAttempted = false;
   bool _hideRegisterConfirm = true;
   bool _customUniversityMode = false;
@@ -281,7 +281,7 @@ class _RegisterPageState extends State<RegisterPage> {
 
       if (!mounted) return;
 
-      // UX_REGISTER_SUCCESS_POPUP_V3
+      
       final successful = message.toLowerCase()
           .startsWith('registration successful');
 
@@ -336,7 +336,7 @@ class _RegisterPageState extends State<RegisterPage> {
               child: ListView(
                 padding: const EdgeInsets.symmetric(horizontal: 22),
                 children: [
-                  // REGISTER_LAYOUT_FIXED_V2
+                  
                   const SizedBox(height: 36),
                   const AuthTabs(loginSelected: false),
                   const SizedBox(height: 16),
@@ -364,7 +364,7 @@ class _RegisterPageState extends State<RegisterPage> {
                       decoration: const InputDecoration(
                         labelText: 'Email Address',
                       ),
-                      // UNIXSTUDY_EMAIL_DETAILED_ERRORS_V1
+                      
                       validator: (value) {
                         final email = (value ?? '').trim();
 

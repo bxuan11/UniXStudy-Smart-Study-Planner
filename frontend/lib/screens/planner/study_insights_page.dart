@@ -1,5 +1,5 @@
-// UX_INSIGHTS_UNIFORM_V1
-// UX_REPORT_UI_V2
+
+
 import '../../theme/report_ui.dart';
 import 'package:flutter/material.dart';
 

@@ -1,6 +1,14 @@
-// UX_PAGE_ALIGNMENT_V1
-// UX_REPORT_UI_V2
+import '../../services/notification_history_service.dart';
+import '../../services/study_reminder_service.dart';
+import '../../services/local_notification_service.dart';
+import '../../services/exam_day_notifications.dart';
+import '../../services/fast_api_cache.dart';
+
+
+
 import '../../theme/report_ui.dart';
+import '../../widgets/session_login_action.dart';
+
 import 'dashboard_skeleton_page.dart';
 import '../notifications/student_notifications_page.dart';
 import '../../services/student_notification_service.dart';
@@ -26,8 +34,90 @@ class DashboardPage extends StatefulWidget {
 
 class _DashboardPageState extends State<DashboardPage>
     with WidgetsBindingObserver {
+  
+  final ValueNotifier<int?> _notificationBadge = ValueNotifier<int?>(null);
+  int _notificationBadgeRevision = 0;
+  
+  int _badgeCloudCount = 0;
+  int _badgeLocalCount = 0;
+  int _badgeLocalRevision = 0;
+  Timer? _badgeLocalTimer;
+
+  void _publishCombinedBadge() {
+    if (!mounted || _academicRiskClosing) {
+      return;
+    }
+    final total = _badgeCloudCount + _badgeLocalCount;
+    if (_notificationBadge.value != total) {
+      debugPrint(
+        '[UX BADGE] cloud=$_badgeCloudCount local=$_badgeLocalCount total=$total',
+      );
+    }
+    _notificationBadge.value = total;
+  }
+
+  void _onLocalBadgeChanged() {
+    unawaited(_refreshLocalBadge());
+  }
+
+  Future<void> _refreshLocalBadge() async {
+    if (!mounted || _academicRiskClosing) {
+      return;
+    }
+    final revision = ++_badgeLocalRevision;
+    try {
+      final count = await NotificationHistoryService.unreadCount();
+      if (!mounted || _academicRiskClosing || revision != _badgeLocalRevision) {
+        return;
+      }
+      _badgeLocalCount = count;
+      _publishCombinedBadge();
+    } catch (error) {
+      debugPrint('[UX BADGE] Local refresh failed: $error');
+    }
+  }
+
+  void _onNotificationReadChanged() {
+    _onLocalBadgeChanged();
+    unawaited(_refreshNotificationBadge());
+  }
+
+  Future<void> _refreshNotificationBadge() async {
+    if (!mounted || _academicRiskClosing) {
+      return;
+    }
+    final revision = ++_notificationBadgeRevision;
+    final localRevision = _badgeLocalRevision;
+    try {
+      // same records and same read predicate as inbox.
+      final rows = await StudentNotificationService.getNotifications(
+        syncRisk: false,
+      );
+      if (!mounted ||
+          _academicRiskClosing ||
+          revision != _notificationBadgeRevision) {
+        return;
+      }
+      final unread = rows.where((row) => row['ReadStatus'] != true);
+      _badgeCloudCount = unread
+          .where((row) => row['LocalHistoryID'] == null)
+          .length;
+      // A local refresh may have started since the request; never overwrite it.
+      if (localRevision == _badgeLocalRevision) {
+        _badgeLocalCount = unread
+            .where((row) => row['LocalHistoryID'] != null)
+            .length;
+      }
+      _publishCombinedBadge();
+    } catch (error) {
+      debugPrint('[UX BADGE] Inbox refresh failed: $error');
+      // A cloud failure must not hide independently verified local unread items.
+      _onLocalBadgeChanged();
+    }
+  }
+
   int _selectedTab = 0;
-  // UX_TODAY_SCHEDULE_EXPAND_V1
+  
   bool _showAllTodaySessions = false;
   Timer? _academicRiskTimer;
   Map<String, dynamic>? _academicRiskAlert;
@@ -37,7 +127,13 @@ class _DashboardPageState extends State<DashboardPage>
   Future<void> _refreshAcademicRiskAlert() async {
     if (_academicRiskClosing || !mounted) return;
     final data = await AcademicRiskAlertService.sync();
-    if (!mounted || _academicRiskClosing || data == null) return;
+    if (!mounted || _academicRiskClosing) {
+      return;
+    }
+    _onNotificationReadChanged();
+    if (data == null) {
+      return;
+    }
     final fingerprint =
         '${data['Enabled']}|${data['Courses']}|${data['Notification']}';
     if (fingerprint == _academicRiskFingerprint) return;
@@ -47,21 +143,50 @@ class _DashboardPageState extends State<DashboardPage>
     });
   }
 
+  
+  bool _templateSyncRunning = false;
+  Future<void> _syncTemplateNotifications() async {
+    if (_templateSyncRunning || _academicRiskClosing) {
+      return;
+    }
+    _templateSyncRunning = true;
+    try {
+      await StudyReminderService.syncAll();
+    } catch (error) {
+      debugPrint('Notification template sync: $error');
+    } finally {
+      _templateSyncRunning = false;
+    }
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      _onNotificationReadChanged();
+      unawaited(ExamDayNotifications.sync());
+      unawaited(_syncTemplateNotifications());
       unawaited(_refreshAcademicRiskAlert());
     }
   }
 
   @override
   void dispose() {
+    StudentNotificationService.readRevision.removeListener(
+      _onNotificationReadChanged,
+    );
+    NotificationHistoryService.badgeRevision.removeListener(
+      _onLocalBadgeChanged,
+    );
+    _badgeLocalTimer?.cancel();
+    _badgeLocalRevision++;
+    _notificationBadgeRevision++;
+    _notificationBadge.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _academicRiskTimer?.cancel();
     super.dispose();
   }
 
-  // UX_DASHBOARD_RISK_V7
+  
   Widget _academicRiskBanner() {
     final raw = _academicRiskAlert?['Courses'];
     if (raw is! List || raw.isEmpty) {
@@ -157,17 +282,41 @@ class _DashboardPageState extends State<DashboardPage>
   @override
   void initState() {
     super.initState();
+    StudentNotificationService.readRevision.addListener(
+      _onNotificationReadChanged,
+    );
+    NotificationHistoryService.badgeRevision.addListener(_onLocalBadgeChanged);
+    _onLocalBadgeChanged();
+    // Scheduled reminders become due even when no new event is written.
+    // Poll local storage only; do not add Supabase polling or risk requests.
+    _badgeLocalTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        _onLocalBadgeChanged();
+      }
+    });
+
+    // process cold-start notification after login.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(LocalNotificationService.openLaunchNotification());
+      }
+    });
+    
+    unawaited(ExamDayNotifications.sync());
+    unawaited(_syncTemplateNotifications());
     WidgetsBinding.instance.addObserver(this);
     _reloadProfile();
     unawaited(_refreshAcademicRiskAlert());
     _academicRiskTimer = Timer.periodic(const Duration(minutes: 1), (_) {
       if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
         unawaited(_refreshAcademicRiskAlert());
+        unawaited(_syncTemplateNotifications());
+        unawaited(ExamDayNotifications.sync());
       }
     });
   }
 
-  // UNIXSTUDY_SMOOTH_DASHBOARD_LOADING_V1
+  
   Future<Map<String, dynamic>> _smoothProfileLoad(int loadId) async {
     final watch = Stopwatch()..start();
 
@@ -191,6 +340,7 @@ class _DashboardPageState extends State<DashboardPage>
   }
 
   void _reloadProfile() {
+    _onNotificationReadChanged();
     _extrasFuture = _loadDashboardExtras();
     _profileLoadId++;
     _catalogueNames = {};
@@ -276,10 +426,16 @@ class _DashboardPageState extends State<DashboardPage>
     // The dashboard remains mounted; keep its existing profile when returning.
     // Academic setup may change the profile, so refresh only for that route.
     if (route == '/academic-setup') _reloadProfile();
+    if (route == '/timetable') {
+      FastApiCache.clear();
+      setState(() => _extrasFuture = _loadDashboardExtras());
+    }
   }
 
   Future<void> _logout() async {
     _academicRiskClosing = true;
+    _badgeLocalTimer?.cancel();
+    _badgeLocalRevision++;
     _academicRiskTimer?.cancel();
     await AcademicRiskAlertService.clear();
     await AuthService.logout();
@@ -307,7 +463,7 @@ class _DashboardPageState extends State<DashboardPage>
     // No profile change: do not re-request it.
   }
 
-  // DASHBOARD_PROTOTYPE_V1
+  
   // Live data only. Missing information is not invented.
 
   String _date(DateTime date) =>
@@ -459,7 +615,7 @@ class _DashboardPageState extends State<DashboardPage>
     );
   }
 
-  // UX_HOME_METRIC_LINKS_V2
+  
   Widget _pastelMetric({
     required IconData icon,
     required String value,
@@ -483,8 +639,12 @@ class _DashboardPageState extends State<DashboardPage>
         borderRadius: radius,
         child: Container(
           constraints: BoxConstraints(
-            minHeight: 108.0 + (MediaQuery.textScalerOf(context).scale(14) - 14)
-                .clamp(0.0, 40.0).toDouble() * 3,
+            minHeight:
+                108.0 +
+                (MediaQuery.textScalerOf(context).scale(14) - 14)
+                        .clamp(0.0, 40.0)
+                        .toDouble() *
+                    3,
           ),
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
           child: Column(
@@ -529,8 +689,8 @@ class _DashboardPageState extends State<DashboardPage>
     );
   }
 
-  // UNIXSTUDY_QUICK_CARDS_SAFE_V3
-  // UX_COMPACT_QUICK_CARDS_V1
+  
+  
   Widget _quickPastelCard({
     required String title,
     required String subtitle,
@@ -549,9 +709,12 @@ class _DashboardPageState extends State<DashboardPage>
         onTap: onTap,
         borderRadius: BorderRadius.circular(16),
         child: Container(
-          height: 106.0 +
+          height:
+              106.0 +
               (MediaQuery.textScalerOf(context).scale(14) - 14)
-                  .clamp(0.0, 40.0).toDouble() * 4,
+                      .clamp(0.0, 40.0)
+                      .toDouble() *
+                  4,
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
@@ -678,19 +841,33 @@ class _DashboardPageState extends State<DashboardPage>
 
         if (snapshot.hasError || !snapshot.hasData) {
           return Scaffold(
-            body: UniReportPageBody(title: const Text('UniXStudy'), allowBack: true, controls: [], child: Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text('Unable to load student profile.'),
-                  const SizedBox(height: 12),
-                  FilledButton(
-                    onPressed: _reloadProfile,
-                    child: const Text('Retry'),
-                  ),
-                ],
+            body: UniReportPageBody(
+              title: const Text('UniXStudy'),
+              allowBack: true,
+              controls: [],
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('Unable to load student profile.'),
+                    const SizedBox(height: 12),
+                    SessionLoginAction(
+                      error: snapshot.error,
+                      fallback: FilledButton(
+                        onPressed: _reloadProfile,
+                        child: const Text('Retry'),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextButton.icon(
+                      onPressed: _logout,
+                      icon: const Icon(Icons.login_rounded, size: 18),
+                      label: const Text('Back to Login'),
+                    ),
+                  ],
+                ),
               ),
-            )),
+            ),
           );
         }
 
@@ -706,7 +883,7 @@ class _DashboardPageState extends State<DashboardPage>
         final year = academic?['YearOfStudy'];
 
         final name = student['FullName']?.toString().trim() ?? '';
-        final firstName = name.isEmpty ? 'Student' : name.split(' ').first;
+        final firstName = name.isEmpty ? 'Student' : name;
 
         return FutureBuilder<Map<String, dynamic>>(
           future: _extrasFuture,
@@ -739,15 +916,27 @@ class _DashboardPageState extends State<DashboardPage>
                 : completed.length / sessions.length;
 
             final today = _date(DateTime.now());
+            // only filter the active schedule, not history.
+            final recoveredScheduleIds = sessions
+                .map((row) => row['RescheduledFromID'])
+                .where((value) => value != null)
+                .map((value) => value.toString())
+                .toSet();
             final todaySessions =
-                sessions
-                    .where((s) => s['ScheduledDate']?.toString() == today)
-                    .toList()
-                  ..sort(
-                    (a, b) => _timeMinutes(
-                      a['StartTime'],
-                    ).compareTo(_timeMinutes(b['StartTime'])),
-                  );
+                sessions.where((s) {
+                  if (s['ScheduledDate']?.toString() != today) {
+                    return false;
+                  }
+                  return s['Status'] != 'Missed' ||
+                      (s['HasRecoveryReplacement'] != true &&
+                          !recoveredScheduleIds.contains(
+                            s['SessionID']?.toString(),
+                          ));
+                }).toList()..sort(
+                  (a, b) => _timeMinutes(
+                    a['StartTime'],
+                  ).compareTo(_timeMinutes(b['StartTime'])),
+                );
 
             final examDays =
                 recommendations
@@ -802,7 +991,11 @@ class _DashboardPageState extends State<DashboardPage>
               body: _selectedTab == 1
                   ? const StudyPlannerPage()
                   : _selectedTab == 2
-                  ? const _CombinedAnalysisPage()
+                  ? _CombinedAnalysisPage(
+                      onOpenRisk: () {
+                        setState(() => _selectedTab = 3);
+                      },
+                    )
                   : _selectedTab == 3
                   ? const AcademicDashboardPage(embedded: true, riskOnly: true)
                   : _selectedTab == 4
@@ -823,12 +1016,16 @@ class _DashboardPageState extends State<DashboardPage>
                       onAcademicEdit: () {
                         _openPage('/academic-setup');
                       },
-                      // UX_PROFILE_NOTIFICATION_LINK_V1
+                      
                       onNotifications: () async {
                         await Navigator.of(context).push(
-                          MaterialPageRoute<void>(builder: (_) => const StudentNotificationsPage()),
+                          MaterialPageRoute<void>(
+                            builder: (_) => const StudentNotificationsPage(),
+                          ),
                         );
-                        if (mounted) setState(() {});
+                        if (mounted) {
+                          _onNotificationReadChanged();
+                        }
                       },
                     )
                   : SafeArea(
@@ -841,7 +1038,7 @@ class _DashboardPageState extends State<DashboardPage>
                         child: ListView(
                           physics: const AlwaysScrollableScrollPhysics(),
                           children: [
-                            // UNIXSTUDY_PASTEL_HOME_V1
+                            
                             Column(
                               children: [
                                 Container(
@@ -895,14 +1092,11 @@ class _DashboardPageState extends State<DashboardPage>
                                             ),
                                           ),
 
-                                          // UNIXSTUDY_NOTIFICATION_CENTER_V1
-                                          FutureBuilder<int>(
-                                            future:
-                                                StudentNotificationService.unreadCount(),
-                                            builder: (context, notificationSnapshot) {
-                                              final count =
-                                                  notificationSnapshot.data ??
-                                                  0;
+                                          
+                                          ValueListenableBuilder<int?>(
+                                            valueListenable: _notificationBadge,
+                                            builder: (context, unread, child) {
+                                              final count = unread ?? 0;
                                               return IconButton(
                                                 tooltip: 'Notifications',
                                                 onPressed: () async {
@@ -914,62 +1108,48 @@ class _DashboardPageState extends State<DashboardPage>
                                                           const StudentNotificationsPage(),
                                                     ),
                                                   );
-                                                  if (mounted) setState(() {});
+                                                  if (mounted) {
+                                                    _onNotificationReadChanged();
+                                                  }
                                                 },
-                                                icon: Stack(
-                                                  clipBehavior: Clip.none,
-                                                  children: [
-                                                    Icon(
-                                                      Icons
-                                                          .notifications_none_rounded,
-                                                      color: isDark
-                                                          ? Colors.white
-                                                          : const Color(
-                                                              0xFF514A87,
-                                                            ),
-                                                    ),
-                                                    if (count > 0)
-                                                      Positioned(
-                                                        right: -9,
-                                                        top: -8,
-                                                        child: Container(
-                                                          padding:
-                                                              const EdgeInsets.symmetric(
-                                                                horizontal: 4,
-                                                                vertical: 2,
+                                                icon: SizedBox(
+                                                  width: 32,
+                                                  height: 32,
+                                                  child: Stack(
+                                                    alignment: Alignment.center,
+                                                    children: [
+                                                      Icon(
+                                                        Icons
+                                                            .notifications_none_rounded,
+                                                        color: isDark
+                                                            ? Colors.white
+                                                            : const Color(
+                                                                0xFF514A87,
                                                               ),
-                                                          constraints:
-                                                              const BoxConstraints(
-                                                                minWidth: 17,
-                                                              ),
-                                                          decoration: BoxDecoration(
-                                                            color: const Color(
-                                                              0xFFE66B74,
+                                                      ),
+                                                      if (count > 0)
+                                                        Positioned(
+                                                          top: 2,
+                                                          right: 2,
+                                                          child: Semantics(
+                                                            label:
+                                                                '$count unread notifications',
+                                                            child: Container(
+                                                              width: 9,
+                                                              height: 9,
+                                                              decoration:
+                                                                  const BoxDecoration(
+                                                                    color: Color(
+                                                                      0xFFE66B74,
+                                                                    ),
+                                                                    shape: BoxShape
+                                                                        .circle,
+                                                                  ),
                                                             ),
-                                                            borderRadius:
-                                                                BorderRadius.circular(
-                                                                  12,
-                                                                ),
-                                                          ),
-                                                          child: Text(
-                                                            count > 99
-                                                                ? '99+'
-                                                                : '$count',
-                                                            textAlign: TextAlign
-                                                                .center,
-                                                            style:
-                                                                const TextStyle(
-                                                                  fontSize: 9,
-                                                                  color: Colors
-                                                                      .white,
-                                                                  fontWeight:
-                                                                      FontWeight
-                                                                          .bold,
-                                                                ),
                                                           ),
                                                         ),
-                                                      ),
-                                                  ],
+                                                    ],
+                                                  ),
                                                 ),
                                               );
                                             },
@@ -1082,7 +1262,8 @@ class _DashboardPageState extends State<DashboardPage>
                                               ? '—'
                                               : '${examDays.first}d',
                                           label: 'Next Exam',
-                                          onTap: () => _openPage('/exam-score-entry'),
+                                          onTap: () =>
+                                              _openPage('/exam-score-entry'),
                                           lightColor: const Color(0xFFFFEEE8),
                                           darkColor: const Color(0xFF49332F),
                                           accent: const Color(0xFFD87D57),
@@ -1272,32 +1453,41 @@ class _DashboardPageState extends State<DashboardPage>
                                     )
                                   else
                                     for (final session in todaySessions.take(
-                                      _showAllTodaySessions ? todaySessions.length : 3,
+                                      _showAllTodaySessions
+                                          ? todaySessions.length
+                                          : 3,
                                     ))
                                       _scheduleRow(session),
-                                    if (todaySessions.length > 3)
-                                      Center(
-                                        child: TextButton.icon(
-                                          onPressed: () => setState(() {
-                                            _showAllTodaySessions = !_showAllTodaySessions;
-                                          }),
-                                          icon: Icon(
-                                            _showAllTodaySessions
-                                                ? Icons.keyboard_arrow_up_rounded
-                                                : Icons.keyboard_arrow_down_rounded,
-                                            size: 21,
-                                          ),
-                                          label: Text(
-                                            _showAllTodaySessions
-                                                ? 'Show less'
-                                                : 'Show ${todaySessions.length - 3} more',
-                                          ),
-                                          style: TextButton.styleFrom(
-                                            foregroundColor: Theme.of(context).colorScheme.primary,
-                                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                                  if (todaySessions.length > 3)
+                                    Center(
+                                      child: TextButton.icon(
+                                        onPressed: () => setState(() {
+                                          _showAllTodaySessions =
+                                              !_showAllTodaySessions;
+                                        }),
+                                        icon: Icon(
+                                          _showAllTodaySessions
+                                              ? Icons.keyboard_arrow_up_rounded
+                                              : Icons
+                                                    .keyboard_arrow_down_rounded,
+                                          size: 21,
+                                        ),
+                                        label: Text(
+                                          _showAllTodaySessions
+                                              ? 'Show less'
+                                              : 'Show ${todaySessions.length - 3} more',
+                                        ),
+                                        style: TextButton.styleFrom(
+                                          foregroundColor: Theme.of(
+                                            context,
+                                          ).colorScheme.primary,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 16,
+                                            vertical: 8,
                                           ),
                                         ),
                                       ),
+                                    ),
 
                                   const SizedBox(height: 14),
 
@@ -1314,13 +1504,21 @@ class _DashboardPageState extends State<DashboardPage>
                     ),
 
               bottomNavigationBar: NavigationBar(
-                // UX_NAV_PROGRESS_V3
-                // UX_RISK_NAV_V1
+                
+                
                 selectedIndex: const [0, 2, 1, 3, 4][_selectedTab],
                 height: 72,
                 labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
                 onDestinationSelected: (index) {
-                  setState(() => _selectedTab = const [0, 2, 1, 3, 4][index]);
+                  final nextTab = const [0, 2, 1, 3, 4][index];
+                  final returningHome = nextTab == 0 && _selectedTab != 0;
+                  setState(() {
+                    _selectedTab = nextTab;
+                    if (returningHome) {
+                      FastApiCache.clear();
+                      _extrasFuture = _loadDashboardExtras();
+                    }
+                  });
                 },
                 destinations: const [
                   NavigationDestination(
@@ -1381,16 +1579,19 @@ int _actualDashboardStudySeconds(Map session) {
   return 0;
 }
 
-// UX_COMBINED_ANALYSIS_V1
+
 
 class _CombinedAnalysisPage extends StatefulWidget {
-  const _CombinedAnalysisPage();
+  const _CombinedAnalysisPage({required this.onOpenRisk});
+
+  
+  final VoidCallback onOpenRisk;
 
   @override
   State<_CombinedAnalysisPage> createState() => _CombinedAnalysisPageState();
 }
 
-// UX_ANALYSIS_SOFT_TABS_V2
+
 class _CombinedAnalysisPageState extends State<_CombinedAnalysisPage> {
   int _section = 0;
 
@@ -1398,8 +1599,12 @@ class _CombinedAnalysisPageState extends State<_CombinedAnalysisPage> {
     final theme = Theme.of(context);
     final active = _section == index;
     final dark = theme.brightness == Brightness.dark;
-    final selectedColor = dark ? const Color(0xFF526FB4) : const Color(0xFF4863A9);
-    final inkColor = active ? Colors.white : (dark ? theme.colorScheme.onSurface : const Color(0xFF405C96));
+    final selectedColor = dark
+        ? const Color(0xFF526FB4)
+        : const Color(0xFF4863A9);
+    final inkColor = active
+        ? Colors.white
+        : (dark ? theme.colorScheme.onSurface : const Color(0xFF405C96));
     return Expanded(
       child: Semantics(
         selected: active,
@@ -1411,11 +1616,15 @@ class _CombinedAnalysisPageState extends State<_CombinedAnalysisPage> {
           decoration: BoxDecoration(
             color: active ? selectedColor : Colors.transparent,
             borderRadius: BorderRadius.circular(24),
-            boxShadow: active ? [BoxShadow(
-              color: selectedColor.withValues(alpha: 0.22),
-              blurRadius: 9,
-              offset: const Offset(0, 3),
-            )] : const [],
+            boxShadow: active
+                ? [
+                    BoxShadow(
+                      color: selectedColor.withValues(alpha: 0.22),
+                      blurRadius: 9,
+                      offset: const Offset(0, 3),
+                    ),
+                  ]
+                : const [],
           ),
           child: Material(
             type: MaterialType.transparency,
@@ -1429,15 +1638,23 @@ class _CombinedAnalysisPageState extends State<_CombinedAnalysisPage> {
                 child: Center(
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(icon, size: 18, color: inkColor),
-                      const SizedBox(width: 7),
-                      Text(label, style: TextStyle(
-                        color: inkColor,
-                        fontSize: 14,
-                        fontWeight: active ? FontWeight.w700 : FontWeight.w600,
-                      )),
-                    ]),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(icon, size: 18, color: inkColor),
+                        const SizedBox(width: 7),
+                        Text(
+                          label,
+                          style: TextStyle(
+                            color: inkColor,
+                            fontSize: 14,
+                            fontWeight: active
+                                ? FontWeight.w700
+                                : FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -1457,7 +1674,7 @@ class _CombinedAnalysisPageState extends State<_CombinedAnalysisPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // UX_ANALYSIS_OVERVIEW_TITLE_V3
+          
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 16, 18, 0),
             child: Column(
@@ -1488,18 +1705,25 @@ class _CombinedAnalysisPageState extends State<_CombinedAnalysisPage> {
             margin: const EdgeInsets.fromLTRB(18, 0, 18, 4),
             padding: const EdgeInsets.all(5),
             decoration: BoxDecoration(
-              color: dark ? theme.colorScheme.surfaceContainerHighest : const Color(0xFFE5EAF5),
+              color: dark
+                  ? theme.colorScheme.surfaceContainerHighest
+                  : const Color(0xFFE5EAF5),
               borderRadius: BorderRadius.circular(32),
             ),
-            child: Row(children: [
-              _tab(0, 'Academic', Icons.school_outlined),
-              const SizedBox(width: 5),
-              _tab(1, 'Study Progress', Icons.show_chart_rounded),
-            ]),
+            child: Row(
+              children: [
+                _tab(0, 'Academic', Icons.school_outlined),
+                const SizedBox(width: 5),
+                _tab(1, 'Study Progress', Icons.show_chart_rounded),
+              ],
+            ),
           ),
           Expanded(
             child: _section == 0
-                ? const AcademicDashboardPage(embedded: true)
+                ? AcademicDashboardPage(
+                    embedded: true,
+                    onOpenRisk: widget.onOpenRisk,
+                  )
                 : const StudyProgressPage(embedded: true),
           ),
         ],

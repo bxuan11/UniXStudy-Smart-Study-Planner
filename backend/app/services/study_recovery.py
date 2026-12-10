@@ -24,6 +24,13 @@ def now_my():
     return datetime.now(MY)
 
 
+
+# Only the entry/expiry boundary changes; planned duration and the existing
+# 48-hour recovery deadline continue to use the scheduled end time.
+def focus_entry_deadline(ending):
+    return ending.replace(second=0, microsecond=0) + timedelta(minutes=1)
+
+
 def monday(d):
     return d - timedelta(days=d.weekday())
 
@@ -147,13 +154,29 @@ def save_availability(data: AvailabilityRequest, client: AuthClient):
     return {"Saved": True, "Slots": len(validated)}
 
 
+
+from app.services.notification_templates import templates, recovery_item, course_names
+
+
 def notice(client, student_id, session_id, kind, message):
-    client.table("StudyRecoveryNotice").upsert({
-        "StudentID": student_id,
-        "SessionID": session_id,
-        "Kind": kind,
-        "Message": message,
-    }, on_conflict="SessionID,Kind", ignore_duplicates=True).execute()
+    try:
+        rows = student_sessions(client, student_id)
+        original = next((r for r in rows if r['SessionID'] == session_id), None)
+        if original is None:
+            return False
+        replacement = next((r for r in rows if r.get('RescheduledFromID') == session_id), None)
+        item = recovery_item(templates(), {'Kind': kind, 'Message': message}, original, replacement,
+                             course_names(client, student_id).get(original['StudentCourseID']))
+        if item is None:
+            return False
+        client.table('StudyRecoveryNotice').upsert({
+            'StudentID': student_id, 'SessionID': session_id, 'Kind': kind,
+            'Message': item['Body'],
+        }, on_conflict='SessionID,Kind', ignore_duplicates=True).execute()
+        return True
+    except Exception:
+        log.exception('Recovery notification rendering failed')
+        return False
 
 
 def ranking(row, academic):
@@ -167,6 +190,13 @@ def ranking(row, academic):
     )
 
 
+def _manual_recovery_search_end(raw_exam):
+    """Exclusive search boundary. Never writes an exam date to the database."""
+    if raw_exam:
+        return date.fromisoformat(str(raw_exam)[:10])
+    return now_my().date() + timedelta(days=14)
+
+
 def candidate_slot(
     client, student_id, row, sessions, academic,
     explicit_preferences=None,
@@ -174,6 +204,7 @@ def candidate_slot(
     allowed_weekdays=None,
     preferred_period=None,
     availability_cache=None,
+    allow_unassessed_manual=False,
 ):
     duration = remaining_minutes(row)
 
@@ -185,13 +216,17 @@ def candidate_slot(
 
     info = academic.get(int(row["StudentCourseID"]), {})
 
-    if info.get("AssessmentStatus") != "Ready":
+    
+    # Background recovery still requires a calculated risk.
+    if info.get("AssessmentStatus") != "Ready" and not allow_unassessed_manual:
         return None, "Complete academic risk assessment first"
 
-    if not info.get("ExamDate"):
+    
+    # An absent exam uses a bounded search, not a fabricated exam date.
+    raw_exam = info.get("ExamDate")
+    if not raw_exam and not allow_unassessed_manual:
         return None, "Exam date is missing"
-
-    exam = date.fromisoformat(str(info["ExamDate"])[:10])
+    exam = _manual_recovery_search_end(raw_exam)
     current = now_my().replace(tzinfo=None)
 
     if exam <= current.date():
@@ -274,7 +309,7 @@ def candidate_slot(
 
 
 
-    # CROSS_WEEK_RECOVERY_V3
+    
     #
     # Reuse the latest confirmed weekly availability
     # as a recurring pattern for future weeks.
@@ -435,8 +470,8 @@ def candidate_slot(
                     "ScheduledDate": candidate.date().isoformat(),
                     "StartTime": clock(candidate_start),
                     "EndTime": clock(candidate_end),
-                    "RiskLevel": info["RiskLevel"],
-                    "PriorityScore": info["PriorityScore"],
+                    "RiskLevel": info.get("RiskLevel"),
+                    "PriorityScore": info.get("PriorityScore"),
                     "RemainingMinutes": duration,
                 }
                 if option_limit == 1:
@@ -544,7 +579,8 @@ def recover_one(
 
     slot, reason = candidate_slot(
         client, student_id, row, sessions, academic,
-        explicit_preferences=preferences
+        explicit_preferences=preferences,
+        allow_unassessed_manual=True
     )
 
     if slot is None:
@@ -600,7 +636,7 @@ def recovery_cycle(client):
                     tzinfo=MY
                 )
 
-                if ending > now:
+                if focus_entry_deadline(ending) > now:
                     continue
 
                 studied = row.get("StudiedSeconds")
@@ -756,7 +792,7 @@ async def recovery_worker():
         await asyncio.sleep(60)
 
 
-# RECOVERY_RESULT_API_V2
+
 
 @router.get("/sessions/{session_id}/replacement")
 def get_recovery_replacement(session_id: int, client: AuthClient):
@@ -951,26 +987,14 @@ def publish_recovery_result(
             .execute()
         ).data or []
 
-        # Avoid an extra notice when the existing RPC
-        # has already published the replacement details.
-        if any(
-            saved["ScheduledDate"] in
-            str(row.get("Message", ""))
-            and str(saved["StartTime"])[:5] in
-            str(row.get("Message", ""))
-            for row in existing
-        ):
+        item = recovery_item(templates(service), {'Kind': 'Recovered'}, original, saved,
+                             course_names(client, student_id).get(original['StudentCourseID']))
+        if item is None:
+            return False
+        if any(row.get('Kind') == 'Recovered' for row in existing):
+            service.table('StudyRecoveryNotice').update({'Message': item['Body']}).eq('StudentID', student_id).eq('SessionID', session_id).eq('Kind', 'Recovered').execute()
             return True
-
-        notice(
-            service,
-            student_id,
-            session_id,
-            "Recovered",
-            message,
-        )
-
-        return True
+        return notice(service, student_id, session_id, 'Recovered', message)
 
     except Exception:
         log.exception(
@@ -982,7 +1006,7 @@ def publish_recovery_result(
 
 
 
-# UX_BUGFIX_20261128_V4
+
 
 def recovery_course_names(client, student_id):
     enrollments = all_rows(client.table("StudentCourse").select("StudentCourseID,CourseID").eq("StudentID",student_id).order("StudentCourseID"))
@@ -998,12 +1022,9 @@ def recovery_reason(row, academic):
     if remaining_minutes(row) is not None and remaining_minutes(row) <= 0:
         return "No remaining study time."
     info=academic.get(int(row["StudentCourseID"]),{})
-    if not info.get("ExamDate"):
-        return "Exam date required."
-    if date.fromisoformat(str(info["ExamDate"])[:10]) <= now_my().date():
+    if info.get("ExamDate") and date.fromisoformat(str(info["ExamDate"])[:10]) <= now_my().date():
         return "Exam date has passed or is today."
-    if info.get("AssessmentStatus") != "Ready":
-        return "Add at least one available assessment score."
+    # Manual recovery may proceed without a risk score.
     return None
 
 
@@ -1040,13 +1061,26 @@ def recovery_period(start_date: date, end_date: date, client: AuthClient):
     return {"Sessions":result,"AlreadyRecoveredCount":recovered}
 
 
+
+class BatchRecoveryPreferences(BaseModel):
+    available_days: list[int] = Field(min_length=1, max_length=7)
+    available_start_hour: int = Field(ge=8, le=21)
+    available_end_hour: int = Field(ge=9, le=22)
+
+
 class BatchRecoveryInput(BaseModel):
     session_ids: list[int] = Field(min_length=1, max_length=200)
+    preferences: BatchRecoveryPreferences | None = None
 
 
 @router.post("/batch")
 def recover_batch(data: BatchRecoveryInput, client: AuthClient):
     student_id=get_student_id(client)
+    if data.preferences is not None:
+        pref = data.preferences
+        if (any(day < 1 or day > 7 for day in pref.available_days)
+                or pref.available_end_hour <= pref.available_start_hour):
+            raise HTTPException(422, "Invalid available study days or hours")
     rows=student_sessions(client,student_id)
     by_id={row["SessionID"]:row for row in rows}
     selected=set(data.session_ids)
@@ -1056,7 +1090,7 @@ def recover_batch(data: BatchRecoveryInput, client: AuthClient):
     results=[]
     for original in sorted((by_id[sid] for sid in selected),key=lambda row:ranking(row,academic)):
         try:
-            result=recover_one(client,student_id,original["SessionID"],sessions=rows,academic=academic)
+            result=recover_one(client,student_id,original["SessionID"],sessions=rows,academic=academic,preferences=data.preferences)
             replacement=result.get("NewSession")
             success=bool(result.get("rescheduled") and isinstance(replacement,dict))
             results.append({"original":original,"success":success,"replacement":replacement,"message":result.get("message")})
@@ -1071,6 +1105,190 @@ def recover_batch(data: BatchRecoveryInput, client: AuthClient):
             # Reload in case a database transaction committed before a response failed.
             rows=student_sessions(client,student_id)
     return {"Results":results}
+
+
+
+
+# Manual action: confirmed availability first, calendar gaps second. No quiz.
+# The background worker and existing personalised options remain unchanged.
+def _confirmed_week_config(saved, week):
+    applicable = [x for x in saved if date.fromisoformat(str(x["WeekStartDate"])[:10]) <= week]
+    return max(applicable, key=lambda x: str(x["WeekStartDate"])) if applicable else {}
+
+
+def _manual_preview_windows(saved, exam):
+    today = now_my().date()
+    week = monday(today)
+    result = []
+    while week < exam:
+        config = _confirmed_week_config(saved, week)
+        slots = []
+        for offset in range(7):
+            day = week + timedelta(days=offset)
+            if today <= day < exam:
+                slots.append({"start": datetime.combine(day, time(8)).isoformat(),
+                              "end": datetime.combine(day, time(22)).isoformat()})
+        result.append({"WeekStartDate": week.isoformat(), "Slots": slots,
+                       "BreakMinutes": int(config.get("BreakMinutes", 30)),
+                       "CapacityHours": config.get("CapacityHours")})
+        week += timedelta(days=7)
+    return result
+
+
+def _recovery_preview_row(row):
+    # Only a definitively unstarted session can use zero; never infer unknown progress.
+    if row.get("StudiedSeconds") is None and row.get("FocusStarted") is False:
+        return {**row, "StudiedSeconds": 0}
+    return row
+
+
+def _preview_candidate(client, student_id, row, rows, academic, saved):
+    effective = _recovery_preview_row(row)
+    slot, reason = candidate_slot(client, student_id, effective, rows, academic,
+                                  availability_cache=saved, allow_unassessed_manual=True)
+    if slot is None and (reason or "").lower().startswith(
+            ("no suitable study slot", "no saved study availability")):
+        exam = _manual_recovery_search_end(academic.get(int(row["StudentCourseID"]), {}).get("ExamDate"))
+        slot, reason = candidate_slot(client, student_id, effective, rows, academic,
+                                      availability_cache=_manual_preview_windows(saved, exam), allow_unassessed_manual=True)
+    
+    # Same-week behavioural preference; existing earliest candidate is always a fallback.
+    info = academic.get(int(row["StudentCourseID"]), {})
+    preferred = (info.get("RiskBreakdown") or {}).get("PreferredStudyPeriod")
+    if slot is not None and preferred in ("Morning", "Afternoon", "Evening"):
+        alternate, _ = candidate_slot(client, student_id, effective, rows, academic,
+                                      preferred_period=preferred, availability_cache=saved, allow_unassessed_manual=True)
+        if alternate is not None and monday(date.fromisoformat(alternate["ScheduledDate"])) == monday(date.fromisoformat(slot["ScheduledDate"])):
+            slot = alternate
+    if slot is None and (reason or "").lower().startswith("no suitable study slot"):
+        reason += " Recovery capacity is insufficient under the current rules; no overlapping or extra sessions were created."
+    return slot, reason
+
+
+def _saved_recovery_windows(client, student_id):
+    return all_rows(client.table("StudyRecoveryAvailability").select("*")
+                    .eq("StudentID", student_id).order("WeekStartDate"))
+
+
+class RecoveryPreviewInput(BaseModel):
+    session_ids: list[int] = Field(min_length=1, max_length=200)
+
+
+class RecoveryConfirmedSlot(BaseModel):
+    session_id: int
+    scheduled_date: date
+    start_time: time
+    end_time: time
+    studied_seconds: int | None = Field(default=None, ge=0)
+
+
+class RecoveryConfirmInput(BaseModel):
+    selections: list[RecoveryConfirmedSlot] = Field(min_length=1, max_length=200)
+
+
+@router.post("/preview")
+def preview_manual_recovery(data: RecoveryPreviewInput, client: AuthClient):
+    student_id = get_student_id(client)
+    rows = student_sessions(client, student_id)
+    by_id = {x["SessionID"]: x for x in rows}
+    selected = set(data.session_ids)
+    if not selected.issubset(by_id):
+        raise HTTPException(404, "One or more sessions were not found")
+    academic = {int(x["StudentCourseID"]): x for x in calculate_assessments(client, student_id)}
+    saved = _saved_recovery_windows(client, student_id)
+    names = recovery_course_names(client, student_id)
+    occupied = list(rows)
+    result = []
+    for original in sorted((by_id[i] for i in selected), key=lambda x: ranking(x, academic)):
+        row = {**original, "CourseName": names.get(int(original["StudentCourseID"])) or "Course unavailable"}
+        slot = None
+        if original["Status"] != "Missed":
+            reason = "Only missed sessions can be recovered."
+        elif any(x.get("RescheduledFromID") == original["SessionID"] for x in rows):
+            reason = "This session has already been recovered."
+        else:
+            slot, reason = _preview_candidate(client, student_id, original, occupied, academic, saved)
+        result.append({"original": row, "suggestion": slot, "message": reason})
+        if slot is not None:
+            # Reserve a proposed slot in memory only, so later proposals respect it.
+            occupied.append({**slot, "Status": "Planned"})
+    return {"Proposals": result}
+
+
+def _exact_confirmed_slot(client, student_id, original, rows, academic, saved, selection):
+    start = selection.start_time
+    end = selection.end_time
+    if (start.tzinfo is not None or end.tzinfo is not None or start.second or end.second
+            or start.microsecond or end.microsecond or not time(8) <= start < end <= time(22)):
+        return None
+    day = selection.scheduled_date
+    config = _confirmed_week_config(saved, monday(day))
+    exact = [{"WeekStartDate": monday(day).isoformat(),
+              "Slots": [{"start": datetime.combine(day, start).isoformat(),
+                         "end": datetime.combine(day, end).isoformat()}],
+              "BreakMinutes": int(config.get("BreakMinutes", 30)),
+              "CapacityHours": config.get("CapacityHours")}]
+    slot, _ = candidate_slot(client, student_id, _recovery_preview_row(original), rows,
+                             academic, availability_cache=exact, allow_unassessed_manual=True)
+    if slot is None or (slot["ScheduledDate"], slot["StartTime"], slot["EndTime"]) != (
+            day.isoformat(), start.isoformat(), end.isoformat()):
+        return None
+    return slot
+
+
+@router.post("/confirm")
+def confirm_manual_recovery(data: RecoveryConfirmInput, client: AuthClient):
+    student_id = get_student_id(client)
+    rows = student_sessions(client, student_id)
+    by_id = {x["SessionID"]: x for x in rows}
+    selections = {x.session_id: x for x in data.selections}
+    if len(selections) != len(data.selections):
+        raise HTTPException(422, "Duplicate recovery selections")
+    if not set(selections).issubset(by_id):
+        raise HTTPException(404, "One or more sessions were not found")
+    academic = {int(x["StudentCourseID"]): x for x in calculate_assessments(client, student_id)}
+    names = recovery_course_names(client, student_id)
+    results = []
+    for sid in sorted(selections, key=lambda i: ranking(by_id[i], academic)):
+        selection = selections[sid]
+        original = by_id[sid]
+        entry = {"original": {**original, "CourseName": names.get(int(original["StudentCourseID"])) or "Course unavailable"},
+                 "success": False}
+        try:
+            # Reload after each commit and before validation, including changes by the worker.
+            rows = student_sessions(client, student_id)
+            current = next((x for x in rows if x["SessionID"] == sid), None)
+            if current is None or current["Status"] != "Missed":
+                raise HTTPException(409, "Session status changed. Preview again.")
+            if any(x.get("RescheduledFromID") == sid for x in rows):
+                raise HTTPException(409, "Session already recovered. Refresh the timetable.")
+            if current.get("StudiedSeconds") != selection.studied_seconds:
+                raise HTTPException(409, "Study progress changed. Preview again.")
+            saved = _saved_recovery_windows(client, student_id)
+            slot = _exact_confirmed_slot(client, student_id, current, rows, academic, saved, selection)
+            if slot is None:
+                raise HTTPException(409, "Suggested time is no longer suitable. Preview again.")
+            if current.get("StudiedSeconds") is None:
+                if current.get("FocusStarted") is not False:
+                    raise HTTPException(409, "Study progress is not synchronised.")
+                # Same guarded operation as the existing history API, only after user confirms.
+                confirm_historical_progress(sid, HistoricalProgressInput(studied_minutes=0), client)
+            result = commit_recovery(client, student_id, sid, slot, automatic=False)
+            replacement = result.get("NewSession")
+            # RPC may return an existing replacement after a concurrent recovery.
+            if not result.get("rescheduled") or not isinstance(replacement, dict):
+                raise HTTPException(409, result.get("message") or "Recovery was not saved.")
+            if (str(replacement["ScheduledDate"])[:10], minute(replacement["StartTime"]), minute(replacement["EndTime"])) != (
+                    slot["ScheduledDate"], minute(slot["StartTime"]), minute(slot["EndTime"])):
+                raise HTTPException(409, "Session was recovered elsewhere. Refresh the timetable.")
+            entry.update(success=True, replacement=replacement, message=result.get("message"))
+        except HTTPException as exc:
+            entry["message"] = str(exc.detail)
+        except Exception:
+            log.exception("Confirmed recovery failed for %s", sid)
+            entry["message"] = "Unable to verify recovery. Refresh the timetable before retrying."
+        results.append(entry)
+    return {"Results": results}
 
 
 @router.get("/sessions/{session_id}/options")

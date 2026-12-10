@@ -1,9 +1,17 @@
-// UX_REPORT_UI_V2
+import 'dart:async';
+
+import '../../services/notification_history_service.dart';
+
+
 import '../../theme/report_ui.dart';
+import '../../widgets/session_login_action.dart';
+
 import '../planner/study_planner_page.dart';
 import '../academic/academic_dashboard_page.dart';
 import '../../widgets/app_popup.dart';
 import 'package:flutter/material.dart';
+import '../../services/academic_risk_alert_service.dart';
+import '../../services/auth_service.dart';
 import '../../services/study_timetable_service.dart';
 import '../../services/enrollment_service.dart';
 import '../../services/student_notification_service.dart';
@@ -20,11 +28,23 @@ class _StudentNotificationsPageState extends State<StudentNotificationsPage> {
   late Future<List<Map<String, dynamic>>> _future;
   bool _unreadOnly = false;
   bool _busy = false;
+  Timer? _historyTimer;
 
   @override
   void initState() {
     super.initState();
     _refresh();
+    _historyTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted && !_busy && ModalRoute.of(context)?.isCurrent == true) {
+        setState(_refresh);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _historyTimer?.cancel();
+    super.dispose();
   }
 
   void _refresh() {
@@ -39,12 +59,20 @@ class _StudentNotificationsPageState extends State<StudentNotificationsPage> {
   Future<void> _markRead(Map<String, dynamic> notification) async {
     if (_busy || notification['ReadStatus'] == true) return;
     final id = notification['NotificationID'];
-    if (id is! int) return;
-
+    final localId = notification['LocalHistoryID'];
+    if (id is! int && localId is! String) {
+      return;
+    }
     setState(() => _busy = true);
     try {
-      await StudentNotificationService.markRead(id);
-      if (mounted) setState(_refresh);
+      if (localId is String) {
+        await NotificationHistoryService.markRead(localId);
+      } else if (id is int) {
+        await StudentNotificationService.markRead(id);
+      }
+      if (mounted) {
+        setState(() => notification['ReadStatus'] = true);
+      }
     } catch (e) {
       _showError('Unable to mark notification as read.');
     } finally {
@@ -99,6 +127,10 @@ class _StudentNotificationsPageState extends State<StudentNotificationsPage> {
   }
 
   Future<void> _openNoticeDetails(Map<String, dynamic> notification) async {
+    if (notification['LocalHistoryID'] is String) {
+      await _openLocalHistory(notification);
+      return;
+    }
     if (notification['Type']?.toString() == 'RiskAlert') {
       await _markRead(notification);
       if (!mounted) return;
@@ -112,7 +144,19 @@ class _StudentNotificationsPageState extends State<StudentNotificationsPage> {
     }
     final message = notification['Message']?.toString() ?? '';
     final type = notification['Type']?.toString() ?? '';
-    final title = _eventTitle(type, message);
+    
+    if (type.toLowerCase().contains('exam') ||
+        type.toLowerCase().contains('assessment')) {
+      await _markRead(notification);
+      if (!mounted) {
+        return;
+      }
+      await Navigator.of(context).pushNamed('/exam-score-entry');
+      return;
+    }
+    
+    final title =
+        notification['Title']?.toString() ?? _eventTitle(type, message);
     final recoveryId = notification['RecoverySessionID'];
     Map<String, dynamic>? original;
     Map<String, dynamic>? replacement;
@@ -319,10 +363,9 @@ class _StudentNotificationsPageState extends State<StudentNotificationsPage> {
                     slotCard('Rescheduled Session', next, orange),
                     const SizedBox(height: 8),
                     Text('Recovered duration: ${duration(next)} minutes'),
-                  ] else ...[
-                    const SizedBox(height: 8),
-                    Text(message),
                   ],
+                  const SizedBox(height: 8),
+                  Text(message),
                   if (lookupError != null) ...[
                     const SizedBox(height: 8),
                     Text(lookupError, style: TextStyle(color: colors.error)),
@@ -375,6 +418,64 @@ class _StudentNotificationsPageState extends State<StudentNotificationsPage> {
     );
   }
 
+  Future<void> _openLocalHistory(Map<String, dynamic> row) async {
+    await _markRead(row);
+    if (!mounted) {
+      return;
+    }
+    final payload = row['Payload']?.toString() ?? '';
+    final exam =
+        payload.startsWith('exam-day:') || payload.startsWith('reminder:');
+    final session = payload.startsWith('session:');
+    final open = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(row['Title']?.toString() ?? 'Notification'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(row['Message']?.toString() ?? ''),
+              const SizedBox(height: 12),
+              Text(_timeFor(row['ScheduledTime'])),
+              if (row['LocalScheduled'] == true) ...[
+                const SizedBox(height: 8),
+                const Text(
+                  'Scheduled reminder. Phone delivery is not verified.',
+                  style: TextStyle(fontSize: 12),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Done'),
+          ),
+          if (exam || session)
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(
+                exam ? 'Open Exam & Reminders' : 'Open Study Planner',
+              ),
+            ),
+        ],
+      ),
+    );
+    if (!mounted || open != true) {
+      return;
+    }
+    if (exam) {
+      await Navigator.of(
+        context,
+      ).pushNamed('/exam-score-entry', arguments: payload);
+    } else if (session) {
+      await Navigator.of(context).pushNamed('/timetable');
+    }
+  }
+
   IconData _iconFor(String type) {
     final value = type.toLowerCase();
     if (value.contains('risk')) return Icons.warning_amber_rounded;
@@ -425,113 +526,135 @@ class _StudentNotificationsPageState extends State<StudentNotificationsPage> {
 
     return Scaffold(
       backgroundColor: dark ? const Color(0xFF151626) : const Color(0xFFF9F8FE),
-      body: UniReportPageBody(title: const Text(
+      body: UniReportPageBody(
+        title: const Text(
           'Notifications',
           style: TextStyle(fontWeight: FontWeight.w800),
-        ), allowBack: true, controls: [
-          
-        ], child: FutureBuilder<List<Map<String, dynamic>>>(
-        future: _future,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const UniReportSkeleton();
-          }
+        ),
+        allowBack: true,
+        controls: [],
+        child: FutureBuilder<List<Map<String, dynamic>>>(
+          future: _future,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done &&
+                !snapshot.hasData) {
+              return const UniReportSkeleton();
+            }
 
-          if (snapshot.hasError) {
-            return Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+            if (snapshot.hasError) {
+              return Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('Unable to load notifications.'),
+                    const SizedBox(height: 12),
+                    SessionLoginAction(
+                      error: snapshot.error,
+                      fallback: FilledButton(
+                        onPressed: () => setState(_refresh),
+                        child: const Text('Retry'),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextButton.icon(
+                      onPressed: () async {
+                        await AcademicRiskAlertService.clear();
+                        await AuthService.logout();
+                        if (!context.mounted) return;
+                        Navigator.of(
+                          context,
+                        ).pushNamedAndRemoveUntil('/login', (route) => false);
+                      },
+                      icon: const Icon(Icons.login_rounded, size: 18),
+                      label: const Text('Back to Login'),
+                    ),
+                  ],
+                ),
+              );
+            }
+
+            final all = snapshot.data ?? [];
+            final unreadCount = all
+                .where((n) => n['ReadStatus'] != true)
+                .length;
+            final visible = _unreadOnly
+                ? all.where((n) => n['ReadStatus'] != true).toList()
+                : all;
+
+            return UniPullRefresh(
+              onRefresh: _reload,
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
                 children: [
-                  const Text('Unable to load notifications.'),
-                  const SizedBox(height: 12),
-                  FilledButton(
-                    onPressed: () => setState(_refresh),
-                    child: const Text('Retry'),
+                  Row(
+                    children: [
+                      _filterChip('All', !_unreadOnly, () {
+                        setState(() => _unreadOnly = false);
+                      }, primary),
+                      const SizedBox(width: 8),
+                      _filterChip(
+                        'Unread ($unreadCount)',
+                        _unreadOnly,
+                        () => setState(() => _unreadOnly = true),
+                        primary,
+                      ),
+                      const Spacer(),
+                    ],
                   ),
+                  const SizedBox(height: 12),
+                  if (unreadCount > 0)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        onPressed: _busy ? null : _markAllRead,
+                        icon: const Icon(Icons.done_all_rounded, size: 18),
+                        label: const Text('Mark all as read'),
+                      ),
+                    ),
+                  if (visible.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 95),
+                      child: Column(
+                        children: [
+                          Icon(
+                            Icons.notifications_none_rounded,
+                            size: 64,
+                            color: primary.withValues(alpha: 0.55),
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            _unreadOnly
+                                ? 'All caught up!'
+                                : 'No notifications yet',
+                            style: const TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            _unreadOnly
+                                ? 'You have no unread notifications.'
+                                : 'Your saved notifications will appear here.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  for (final notification in visible)
+                    _notificationCard(notification, dark),
                 ],
               ),
             );
-          }
-
-          final all = snapshot.data ?? [];
-          final unreadCount = all.where((n) => n['ReadStatus'] != true).length;
-          final visible = _unreadOnly
-              ? all.where((n) => n['ReadStatus'] != true).toList()
-              : all;
-
-          return UniPullRefresh(
-            onRefresh: _reload,
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
-              children: [
-                Row(
-                  children: [
-                    _filterChip('All', !_unreadOnly, () {
-                      setState(() => _unreadOnly = false);
-                    }, primary),
-                    const SizedBox(width: 8),
-                    _filterChip(
-                      'Unread ($unreadCount)',
-                      _unreadOnly,
-                      () => setState(() => _unreadOnly = true),
-                      primary,
-                    ),
-                    const Spacer(),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                if (unreadCount > 0)
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton.icon(
-                      onPressed: _busy ? null : _markAllRead,
-                      icon: const Icon(Icons.done_all_rounded, size: 18),
-                      label: const Text('Mark all as read'),
-                    ),
-                  ),
-                if (visible.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 95),
-                    child: Column(
-                      children: [
-                        Icon(
-                          Icons.notifications_none_rounded,
-                          size: 64,
-                          color: primary.withValues(alpha: 0.55),
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          _unreadOnly
-                              ? 'All caught up!'
-                              : 'No notifications yet',
-                          style: const TextStyle(
-                            fontSize: 19,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          _unreadOnly
-                              ? 'You have no unread notifications.'
-                              : 'Your saved notifications will appear here.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                for (final notification in visible)
-                  _notificationCard(notification, dark),
-              ],
-            ),
-          );
-        },
-      )),
+          },
+        ),
+      ),
     );
   }
 
@@ -600,7 +723,8 @@ class _StudentNotificationsPageState extends State<StudentNotificationsPage> {
                         children: [
                           Expanded(
                             child: Text(
-                              _eventTitle(type, message),
+                              notification['Title']?.toString() ??
+                                  _eventTitle(type, message),
                               style: const TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w700,
@@ -631,6 +755,16 @@ class _StudentNotificationsPageState extends State<StudentNotificationsPage> {
                           color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
                       ),
+                      if (notification['LocalScheduled'] == true)
+                        Text(
+                          'Scheduled reminder',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onSurfaceVariant,
+                          ),
+                        ),
                     ],
                   ),
                 ),

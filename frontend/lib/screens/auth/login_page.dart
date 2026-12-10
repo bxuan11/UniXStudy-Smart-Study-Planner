@@ -1,4 +1,4 @@
-// AUTH_TOP_ALIGNMENT_V1
+
 import '../../widgets/app_popup.dart';
 import 'package:flutter/material.dart';
 import '../../services/auth_catalog_cache.dart';
@@ -72,7 +72,7 @@ class _LoginPageState extends State<LoginPage> {
   @override
   void initState() {
     super.initState();
-    // AUTH_CATALOG_PREFETCH_V1
+    
     AuthCatalogCache.warmUp();
     _checkFirstLaunch();
     _loadRememberedEmail();
@@ -118,9 +118,9 @@ class _LoginPageState extends State<LoginPage> {
     super.dispose();
   }
 
-  // UNIXSTUDY_LOGIN_TOP_TOAST_V1
+  
 
-  // UNIXSTUDY_LONG_GREEN_LOGIN_TOAST_V2
+  
   
 void _showLoginSuccessToast() {
     AppPopup.show(

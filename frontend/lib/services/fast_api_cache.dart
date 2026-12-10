@@ -18,17 +18,29 @@ class FastApiCache {
   static final Map<String, _CacheEntry> _cache = {};
   static final Map<String, Future<dynamic>> _pending = {};
 
-  static const Duration _refreshAfter = Duration(seconds: 30);
   static const Duration _timeout = Duration(seconds: 15);
 
+  
+  // Keep GET coalescing separate from the bounded, short-lived cache.
+  static int _generation = 0;
+  static const int _maxEntries = 128;
+  static const Duration _snapshotAge = Duration(seconds: 20);
+
   static void clear() {
+    _generation++;
     _cache.clear();
     _pending.clear();
   }
 
-  static void _invalidate(String token) {
-    final prefix = '$token|';
-    _cache.removeWhere((key, value) => key.startsWith(prefix));
+  static Duration _ttl(String path) {
+    if (path == '/catalog/universities' ||
+        path == '/academic/universities' ||
+        path == '/academic/programmes' ||
+        path == '/academic/curriculum-versions') {
+      return const Duration(seconds: 20);
+    }
+    // Progress, risk, timetable, reports and other mutable data must be fresh.
+    return Duration.zero;
   }
 
   static Future<dynamic> request({
@@ -38,68 +50,70 @@ class FastApiCache {
     required String path,
     Map<String, dynamic>? body,
     Map<String, String>? query,
+    bool forceRefresh = false,
+    void Function(dynamic)? onCached,
   }) async {
-    final uri = Uri.parse('$baseUrl$path').replace(queryParameters: query);
-
+    final parsed = Uri.parse('$baseUrl$path');
+    final uri = query == null ? parsed : parsed.replace(queryParameters: query);
     final verb = method.toUpperCase();
     final key = '$token|$uri';
-    final isGet = verb == 'GET';
-
-    if (isGet) {
-      final cached = _cache[key];
-
-      if (cached != null) {
-        final expired =
-            DateTime.now().difference(cached.savedAt) > _refreshAfter;
-
-        if (expired && !_pending.containsKey(key)) {
-          unawaited(
-            _fetch(token: token, method: verb, uri: uri, body: body)
-                .then((data) {
-                  _cache[key] = _CacheEntry(data);
-                })
-                .catchError((Object error) {
-                  // Keep the previous data if background refresh fails.
-                  // Authentication failures must never keep the cache.
-                  if (error is FastApiUnauthorizedException) {
-                    _invalidate(token);
-                  }
-                })
-                .whenComplete(() {
-                  _pending.remove(key);
-                }),
-          );
+    if (verb != 'GET') {
+      clear();
+      try {
+        return await _fetch(token: token, method: verb, uri: uri, body: body);
+      } finally {
+        clear();
+      }
+    }
+    final ttl = _ttl(uri.path);
+    final cached = _cache[key];
+    if (cached != null) {
+      final age = DateTime.now().difference(cached.savedAt);
+      if (age < _snapshotAge) {
+        // Existing score screens may show a short-lived snapshot while awaiting
+        // a real response. Mutable data is never returned as the final result.
+        onCached?.call(cached.data);
+        if (!forceRefresh && age < ttl) {
+          return cached.data;
         }
-
-        // Return cached data immediately.
-        return cached.data;
-      }
-
-      final inFlight = _pending[key];
-      if (inFlight != null) return inFlight;
-    }
-
-    final future = _fetch(token: token, method: verb, uri: uri, body: body);
-
-    if (isGet) _pending[key] = future;
-
-    try {
-      final result = await future;
-
-      if (isGet) {
-        _cache[key] = _CacheEntry(result);
       } else {
-        // POST/PUT/PATCH/DELETE may change student data.
-        _invalidate(token);
+        _cache.remove(key);
       }
-
-      return result;
-    } on FastApiUnauthorizedException {
-      _invalidate(token);
-      rethrow;
-    } finally {
-      if (isGet) _pending.remove(key);
     }
+    final inFlight = _pending[key];
+    if (inFlight != null) {
+      return inFlight;
+    }
+    final generation = _generation;
+    late final Future<dynamic> future;
+    future = (() async {
+      try {
+        final result = await _fetch(
+          token: token,
+          method: verb,
+          uri: uri,
+          body: body,
+        );
+        if (generation == _generation) {
+          if (_cache.length >= _maxEntries) {
+            _cache.remove(_cache.keys.first);
+          }
+          _cache[key] = _CacheEntry(result);
+        }
+        return result;
+      } on FastApiUnauthorizedException {
+        if (generation == _generation) {
+          clear();
+        }
+        rethrow;
+      } finally {
+        if (identical(_pending[key], future)) {
+          _pending.remove(key);
+        }
+      }
+    })();
+    _pending[key] = future;
+    return future;
   }
 
   static Future<dynamic> _fetch({

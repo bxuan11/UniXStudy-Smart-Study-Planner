@@ -1,4 +1,7 @@
+
 import 'dart:async';
+import 'session_login_action.dart';
+
 import 'package:flutter/material.dart';
 
 enum AppPopupType { success, error, warning, info }
@@ -47,7 +50,7 @@ class AppPopup {
   static AppPopupType detectType(String message, Color? background) {
     final text = message.toLowerCase();
 
-    // UX_ACADEMIC_RESCHEDULE_WARNING
+    
     if (text.contains(
           'complete academic assessment before automatic rescheduling',
         ) ||
@@ -185,6 +188,16 @@ class AppPopup {
     }
 
     final titleText = title ?? defaultTitle;
+    final loginContext = context;
+    final routeName = ModalRoute.of(context)?.settings.name;
+    final needsLogin =
+        SessionLoginAction.requiredFor(message) &&
+        type != AppPopupType.success &&
+        routeName != '/login' &&
+        routeName != '/register';
+    final hasLoginAction =
+        action?.label.toLowerCase().contains('back to login') ?? false;
+    final showLoginAction = needsLogin && !hasLoginAction;
 
     final theme = Theme.of(context);
 
@@ -267,6 +280,33 @@ class AppPopup {
                                   style: textStyle,
                                   child: customContent ?? Text(message),
                                 ),
+                                if (showLoginAction)
+                                  TextButton(
+                                    onPressed: () {
+                                      dismiss();
+                                      SessionLoginAction.go(loginContext);
+                                    },
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            'Back to Login',
+                                            style: TextStyle(
+                                              color: accent,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Icon(
+                                          Icons.arrow_forward_rounded,
+                                          color: accent,
+                                          size: 17,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 if (action != null)
                                   TextButton(
                                     style: TextButton.styleFrom(
@@ -319,7 +359,9 @@ class AppPopup {
 
     onVisible?.call();
 
-    final visibleDuration = type == AppPopupType.error && duration.inSeconds < 5
+    final visibleDuration = needsLogin && duration.inSeconds < 20
+        ? const Duration(seconds: 20)
+        : type == AppPopupType.error && duration.inSeconds < 5
         ? const Duration(seconds: 5)
         : duration;
 

@@ -700,7 +700,7 @@ button.is-loading {
 /* PROFILE_V1_END */
 
 
-/* ADMIN_LOGO_V1 */
+
 
 .brand-logo-wrap{
     background: transparent !important;
@@ -1117,7 +1117,7 @@ button.confirm-danger:hover {
 /* ADMIN_PARTIAL_AJAX_CSS_END */
 
 
-/* ADMIN_DISPLAY_CODE_V1 */
+
 
 .admin-display-code {
     font-size: 12px;
@@ -1383,7 +1383,7 @@ button.report-segment-option:focus-visible {
 /* REPORT_SLIDING_CSS_END */
 
 
-/* COURSE_RESTORE_CSS_V1 */
+
 
 button.restore-course {
     background: #e4f4eb;
@@ -2132,7 +2132,7 @@ body.ux-dashboard-polish .ux-dashboard-empty-note{
 
 
 
-/* UX_CATALOGUE_START */
+
 
 .ux-cat-hidden {
     display:none !important;
@@ -2674,11 +2674,11 @@ body.ux-dashboard-polish .ux-dashboard-empty-note{
     }
 }
 
-/* UX_CATALOGUE_END */
 
 
 
-/* CATALOGUE_HIERARCHY_V1 */
+
+
 
 .ux-hierarchy-link {
 
@@ -2882,7 +2882,7 @@ body.ux-dashboard-polish .ux-dashboard-empty-note{
 
 
 
-/* SIMPLE_PROGRAMME_COURSES_V2 */
+
 
 .ux-simple-assignment {
 
@@ -2947,7 +2947,7 @@ body.ux-dashboard-polish .ux-dashboard-empty-note{
 
 
 
-/* CATALOGUE_CRUD_V3 */
+
 
 .ux-cat-navigation {
 
@@ -3275,7 +3275,7 @@ body.ux-dashboard-polish .ux-dashboard-empty-note{
 
 
 
-/* DIRECT_PROGRAMME_COURSE_V4 */
+
 
 .ux-cat-navigation {
 
@@ -3435,7 +3435,7 @@ body.ux-dashboard-polish .ux-dashboard-empty-note{
 
 
 
-/* CATALOGUE_NAVIGATION_V5 */
+
 
 .ux-cat-navigation {
 
@@ -3655,7 +3655,7 @@ body.ux-dashboard-polish .ux-dashboard-empty-note{
 
 
 
-/* UX_ACADEMIC_DETAIL_V7_START */
+
 
 #uxCataloguePanel .ux-academic-detail {
 
@@ -3824,11 +3824,11 @@ body.ux-dashboard-polish .ux-dashboard-empty-note{
 
 }
 
-/* UX_ACADEMIC_DETAIL_V7_END */
 
 
 
-/* UX_CATALOGUE_INSTANT_V8 */
+
+
 
 #uxCataloguePanel .ux-unified-detail {
 
@@ -4031,7 +4031,7 @@ body.ux-dashboard-polish .ux-dashboard-empty-note{
 
 
 
-/* REPORT_PERIOD_V1 */
+
 
 .report-period-filter {
 
@@ -4259,7 +4259,7 @@ button.report-date-arrow:disabled {
 
 
 
-/* UX_RECENT_ACTIVITY_V2_START */
+
 
 .ux-recent-activity-v2 {
 
@@ -4512,11 +4512,11 @@ body.ux-dashboard-polish .bottom-grid > .panel {
 
 }
 
-/* UX_RECENT_ACTIVITY_V2_END */
 
 
 
-/* UX_DASHBOARD_COMPACT_START */
+
+
 
 .bottom-grid:has(.ux-recent-activity-v2) {
 
@@ -4650,11 +4650,11 @@ body.ux-dashboard-polish .bottom-grid > .panel {
 
 }
 
-/* UX_DASHBOARD_COMPACT_END */
 
 
 
-/* UX_DASHBOARD_RESPONSIVE_START */
+
+
 
 .bottom-grid:has(.ux-recent-activity-v2) {
 
@@ -4899,11 +4899,11 @@ body.ux-dashboard-polish .bottom-grid > .panel {
 
 }
 
-/* UX_DASHBOARD_RESPONSIVE_END */
 
 
 
-/* UX_RECENT_FULL_ROW_START */
+
+
 
 .ux-recent-activity-v2
 .ux-recent-record.ux-recent-clickable {
@@ -4974,7 +4974,7 @@ body.ux-dashboard-polish .bottom-grid > .panel {
 
 }
 
-/* UX_RECENT_FULL_ROW_END */
+
 
 
 

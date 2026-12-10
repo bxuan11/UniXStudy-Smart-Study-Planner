@@ -1,3 +1,4 @@
+import 'services/exam_notification_navigation.dart';
 import 'package:flutter/services.dart';
 import 'theme/report_ui.dart';
 import 'package:flutter/material.dart';
@@ -44,13 +45,15 @@ class UniXStudyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // UNI_PROFILE_THEME_V1
+    
     return ValueListenableBuilder<ThemeMode>(
       valueListenable: UniAppearance.mode,
       builder: (context, selectedMode, _) => MaterialApp(
+        
+        navigatorKey: ExamNotificationNavigation.navigatorKey,
         title: 'UniXStudy',
         debugShowCheckedModeBanner: false,
-        // UX_PROFILE_STATUS_V3
+        
         builder: (context, child) {
           final theme = Theme.of(context);
           final dark = theme.brightness == Brightness.dark;
@@ -58,7 +61,9 @@ class UniXStudyApp extends StatelessWidget {
           return AnnotatedRegion<SystemUiOverlayStyle>(
             value: SystemUiOverlayStyle(
               statusBarColor: background,
-              statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+              statusBarIconBrightness: dark
+                  ? Brightness.light
+                  : Brightness.dark,
               statusBarBrightness: dark ? Brightness.dark : Brightness.light,
               systemStatusBarContrastEnforced: false,
             ),
@@ -72,14 +77,16 @@ class UniXStudyApp extends StatelessWidget {
         // Global UI Theme
         theme: uniReportTheme(AppTheme.light),
         themeMode: selectedMode,
-        darkTheme: uniReportTheme(ThemeData(
-          brightness: Brightness.dark,
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: const Color(0xFF3157C7),
+        darkTheme: uniReportTheme(
+          ThemeData(
             brightness: Brightness.dark,
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: const Color(0xFF3157C7),
+              brightness: Brightness.dark,
+            ),
+            useMaterial3: true,
           ),
-          useMaterial3: true,
-        )),
+        ),
 
         // Application Routes
         routes: {
